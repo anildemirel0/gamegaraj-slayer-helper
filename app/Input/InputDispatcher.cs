@@ -51,11 +51,11 @@ namespace GHelper.Input
             if (AppConfig.IsUniwill())
             {
                 // No ATKACPI device and no AsusAtkWmiEvent on this platform, so the
-                // ASUS init/listener calls would only fail. Hook the Uniwill Fn+F5
-                // scancode so touchpad toggle and custom keybindings work.
+                // ASUS init/listener calls would only fail. The keyboard does not report
+                // Fn+F5 at all (scancode e0 78 is the Fn key itself), so RegisterKeys()
+                // binds Win+F5 instead.
                 hook.KeyPressed += new EventHandler<KeyPressedEventArgs>(KeyPressed);
                 RegisterKeys();
-                GHelper.Uniwill.UniwillHotkeys.Start(() => KeyProcess("fnf5"));
                 timer.Elapsed += Timer_Elapsed;
                 return;
             }
@@ -160,6 +160,8 @@ namespace GHelper.Input
         public void RegisterKeys()
         {
             hook.UnregisterAll();
+
+            if (AppConfig.IsUniwill()) hook.RegisterHotKey(ModifierKeys.Win | ModifierKeys.NoRepeat, Keys.F5);
 
             string actionM1 = AppConfig.GetString("m1");
             string actionM2 = AppConfig.GetString("m2");
@@ -348,6 +350,12 @@ namespace GHelper.Input
         {
 
             Logger.WriteLine(e.Key.ToString() + " " + e.Modifier.ToString());
+
+            if (e.Modifier == ModifierKeys.Win && e.Key == Keys.F5)
+            {
+                Task.Run(() => KeyProcess("fnf5"));
+                return;
+            }
 
             if (e.Modifier == (ModifierKeys.Control | ModifierKeys.Shift | ModifierKeys.Alt)
                 && e.Key >= Keys.F1 && e.Key < Keys.F1 + AsusKeyboard.LaunchSlots)

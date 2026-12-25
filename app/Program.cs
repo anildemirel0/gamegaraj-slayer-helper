@@ -543,8 +543,6 @@ namespace GHelper
             // here hands control back immediately.
             if (AppConfig.IsUniwill())
             {
-                try { GHelper.Uniwill.UniwillHotkeys.Stop(); }
-                catch (Exception ex) { Logger.WriteLine("Uniwill hotkeys stop: " + ex.Message); }
                 try { GHelper.Uniwill.UniwillFan.Stop(); }
                 catch (Exception ex) { Logger.WriteLine("Uniwill fan handover: " + ex.Message); }
             }
