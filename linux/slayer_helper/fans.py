@@ -1,0 +1,760 @@
+"""Fanlar ve Güç yan penceresi."""
+
+import copy
+import math
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gdk, GLib, Gtk, Pango
+
+from . import config, curve, nvidia, widgets
+from .report import ReportWindow
+from .thermal import ThermalLog, format_elapsed
+
+HYST_LABELS = ("Çok düşük", "Düşük", "Orta", "Yüksek", "Çok yüksek")
+PROFILES = [
+    ("power-saver", "En İyi Güç Verimliliği"),
+    ("balanced", "Dengeli"),
+    ("performance", "En İyi Performans"),
+]
+BOOST_ITEMS = [("off", "Devre dışı"), ("on", "Etkin")]
+
+# app/Fans.cs 58-60. satır: ilk 8 bayt sıcaklık, son 8 bayt fan yüzdesi
+PRESETS = [
+    ("Sessiz", [[30, 2], [45, 6], [55, 10], [65, 16], [73, 24], [80, 32], [90, 45], [100, 70]]),
+    ("Dengeli", [[30, 8], [45, 16], [55, 24], [65, 32], [73, 42], [80, 52], [90, 68], [100, 85]]),
+    ("Serin", [[30, 10], [45, 22], [55, 34], [65, 48], [73, 60], [80, 72], [90, 90], [100, 100]]),
+]
+
+
+class FanCurveChart(Gtk.DrawingArea):
+    """8 noktalı fan eğrisi grafiği; SHIFT ile tüm noktalar dikey kaydırılır."""
+
+    LEFT, RIGHT, TOP, BOTTOM = 38, 12, 24, 24
+    TEMP_MIN_X, TEMP_MAX_X = 20, 100
+
+    def __init__(self, on_commit):
+        super().__init__()
+        self._on_commit = on_commit
+        self._points = copy.deepcopy(curve.DEFAULT_CURVES["balanced"])
+        self._enabled = False
+        self._current_temp = None
+        self._dragging = None
+        self._hovered = None
+        self._changed = False
+
+        self.set_size_request(420, 300)
+        self.add_events(
+            Gdk.EventMask.BUTTON_PRESS_MASK
+            | Gdk.EventMask.BUTTON_RELEASE_MASK
+            | Gdk.EventMask.POINTER_MOTION_MASK
+            | Gdk.EventMask.LEAVE_NOTIFY_MASK
+        )
+        self.connect("draw", self._draw)
+        self.connect("button-press-event", self._on_press)
+        self.connect("motion-notify-event", self._on_motion)
+        self.connect("button-release-event", self._on_release)
+        self.connect("leave-notify-event", self._on_leave)
+
+    @property
+    def dragging(self):
+        return self._dragging is not None
+
+    def set_curve(self, points, enabled):
+        if not self.dragging:
+            self._points = copy.deepcopy(points)
+        self._enabled = bool(enabled)
+        self.queue_draw()
+
+    def set_temp(self, temp):
+        if temp != self._current_temp:
+            self._current_temp = temp
+            self.queue_draw()
+
+    def _plot_rect(self):
+        w = max(1, self.get_allocated_width() - self.LEFT - self.RIGHT)
+        h = max(1, self.get_allocated_height() - self.TOP - self.BOTTOM)
+        return self.LEFT, self.TOP, w, h
+
+    def _to_xy(self, temp, duty, x0, y0, w, h):
+        x = x0 + (temp - self.TEMP_MIN_X) / (self.TEMP_MAX_X - self.TEMP_MIN_X) * w
+        y = y0 + (1.0 - duty / 100.0) * h
+        return x, y
+
+    def _from_xy(self, px, py, x0, y0, w, h):
+        temp = self.TEMP_MIN_X + (px - x0) / w * (self.TEMP_MAX_X - self.TEMP_MIN_X)
+        duty = (1.0 - (py - y0) / h) * 100.0
+        return temp, duty
+
+    def _hit(self, px, py):
+        x0, y0, w, h = self._plot_rect()
+        best, dist_min = None, 14.0
+        for i, (t, d) in enumerate(self._points):
+            cx, cy = self._to_xy(t, d, x0, y0, w, h)
+            dist = math.hypot(px - cx, py - cy)
+            if dist <= dist_min:
+                best, dist_min = i, dist
+        return best
+
+    def _move_point(self, idx, raw_t, raw_d, shift):
+        pts = self._points
+        n = len(pts)
+        new_d = max(0, min(100, int(round(raw_d))))
+
+        if shift:
+            delta = new_d - pts[idx][1]
+            if delta == 0:
+                return False
+            for point in pts:
+                point[1] = max(0, min(100, point[1] + delta))
+            return True
+
+        min_t = curve.TEMP_MIN + idx
+        max_t = curve.TEMP_MAX - (n - 1 - idx)
+        new_t = max(min_t, min(max_t, int(round(raw_t))))
+        if pts[idx] == [new_t, new_d]:
+            return False
+
+        pts[idx] = [new_t, new_d]
+        for j in range(idx + 1, n):
+            if pts[j][0] <= pts[j - 1][0]:
+                pts[j][0] = pts[j - 1][0] + 1
+            if pts[j][1] < pts[j - 1][1]:
+                pts[j][1] = pts[j - 1][1]
+        for j in range(idx - 1, -1, -1):
+            if pts[j][0] >= pts[j + 1][0]:
+                pts[j][0] = pts[j + 1][0] - 1
+            if pts[j][1] > pts[j + 1][1]:
+                pts[j][1] = pts[j + 1][1]
+        return True
+
+    def _on_press(self, _w, event):
+        if event.button != 1 or not self.is_sensitive():
+            return False
+        idx = self._hit(event.x, event.y)
+        if idx is None:
+            return False
+        self._dragging = idx
+        self._changed = False
+        self.queue_draw()
+        return True
+
+    def _on_motion(self, _w, event):
+        if not self.is_sensitive():
+            return False
+        if self._dragging is None:
+            hovered = self._hit(event.x, event.y)
+            if hovered != self._hovered:
+                self._hovered = hovered
+                self.queue_draw()
+            return False
+        x0, y0, w, h = self._plot_rect()
+        raw_t, raw_d = self._from_xy(event.x, event.y, x0, y0, w, h)
+        shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
+        if self._move_point(self._dragging, raw_t, raw_d, shift):
+            self._changed = True
+            self.queue_draw()
+        return True
+
+    def _on_release(self, _w, event):
+        if event.button != 1 or self._dragging is None:
+            return False
+        self._dragging = None
+        changed, self._changed = self._changed, False
+        self.queue_draw()
+        if changed:
+            self._on_commit(copy.deepcopy(self._points))
+        return True
+
+    def _on_leave(self, _w, _event):
+        if self._hovered is not None:
+            self._hovered = None
+            self.queue_draw()
+        return False
+
+    def _draw(self, _w, cr):
+        alloc_w = self.get_allocated_width()
+        alloc_h = self.get_allocated_height()
+        x0, y0, w, h = self._plot_rect()
+
+        cr.set_source_rgb(*widgets.rgb(widgets.theme["chart"]))
+        cr.rectangle(0, 0, alloc_w, alloc_h)
+        cr.fill()
+
+        fore = widgets.rgb(widgets.theme["fore"])
+        grid = widgets.rgb(widgets.theme["grid"])
+        cr.select_font_face("sans-serif", 0, 0)
+
+        cr.set_font_size(11)
+        cr.set_source_rgb(*fore)
+        title = "CPU + GPU"
+        ext = cr.text_extents(title)
+        cr.move_to(x0 + (w - ext.width) / 2, 16)
+        cr.show_text(title)
+
+        cr.set_font_size(10)
+        for duty in (0, 20, 40, 60, 80, 100):
+            _, y = self._to_xy(self.TEMP_MIN_X, duty, x0, y0, w, h)
+            cr.set_source_rgb(*grid)
+            cr.set_line_width(1)
+            cr.move_to(x0, y)
+            cr.line_to(x0 + w, y)
+            cr.stroke()
+            cr.set_source_rgb(*fore)
+            txt = f"{duty}%"
+            ext = cr.text_extents(txt)
+            cr.move_to(x0 - ext.width - 5, y + ext.height / 2)
+            cr.show_text(txt)
+
+        for temp in range(20, 101, 10):
+            x, _ = self._to_xy(temp, 0, x0, y0, w, h)
+            cr.set_source_rgb(*grid)
+            cr.set_line_width(1)
+            cr.move_to(x, y0)
+            cr.line_to(x, y0 + h)
+            cr.stroke()
+            cr.set_source_rgb(*fore)
+            txt = f"{temp}°"
+            ext = cr.text_extents(txt)
+            cr.move_to(x - ext.width / 2, y0 + h + 15)
+            cr.show_text(txt)
+
+        cr.set_source_rgb(*grid)
+        cr.rectangle(x0, y0, w, h)
+        cr.stroke()
+
+        # Anlık sıcaklık çizgisi
+        if self._current_temp is not None:
+            ct = max(self.TEMP_MIN_X, min(self.TEMP_MAX_X, self._current_temp))
+            tx, _ = self._to_xy(ct, 0, x0, y0, w, h)
+            cr.save()
+            cr.set_source_rgba(*fore, 0.55)
+            cr.set_dash([3, 3])
+            cr.set_line_width(1)
+            cr.move_to(tx, y0)
+            cr.line_to(tx, y0 + h)
+            cr.stroke()
+            cr.restore()
+
+        color = widgets.rgb(widgets.STANDARD if self._enabled else widgets.GRAY)
+        coords = [self._to_xy(t, d, x0, y0, w, h) for t, d in self._points]
+        cr.set_source_rgb(*color)
+        cr.set_line_width(2)
+        cr.move_to(*coords[0])
+        for cx, cy in coords[1:]:
+            cr.line_to(cx, cy)
+        cr.stroke()
+
+        active = self._dragging if self._dragging is not None else self._hovered
+        for i, (cx, cy) in enumerate(coords):
+            cr.arc(cx, cy, 6.5 if i == active else 5, 0, math.tau)
+            cr.set_source_rgb(*color)
+            cr.fill()
+
+        if active is not None:
+            t, d = self._points[active]
+            tip = f"{t}°C  %{d}"
+            ext = cr.text_extents(tip)
+            cx, cy = coords[active]
+            tx = max(x0 + 4, min(x0 + w - ext.width - 4, cx - ext.width / 2))
+            ty = cy - 12 if cy - 22 > y0 else cy + 20
+            cr.set_source_rgb(*fore)
+            cr.move_to(tx, ty)
+            cr.show_text(tip)
+        return False
+
+
+class FansWindow(Gtk.Window):
+    def __init__(self, app):
+        super().__init__(title="Fanlar ve Güç")
+        self._app = app
+        self._updating = False
+        self._mode = "balanced"
+        self._mode_keys = []
+        self._log = ThermalLog()
+        self._report = None
+        self._log_timer = None
+        self._log_ticks = 0
+        self._last_logged_mode = None
+
+        self.set_transient_for(app.window)
+        self.set_resizable(False)
+        self.get_style_context().add_class("gh-window")
+        self.connect("delete-event", self._on_delete)
+        self.connect("destroy", self._on_destroy)
+
+        root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        root.set_border_width(14)
+        self.add(root)
+
+        left = self._build_left()
+        left.set_size_request(265, -1)
+        right = self._build_right()
+        right.set_size_request(420, -1)
+        root.pack_start(left, False, False, 0)
+        root.pack_start(right, True, True, 0)
+
+        self._cpu_panel.show_all()
+        self._gpu_panel.show_all()
+        self._cpu_panel.set_no_show_all(True)
+        self._gpu_panel.set_no_show_all(True)
+        self._select_tab("cpu")
+
+    def _on_delete(self, *_):
+        self.hide()
+        return True
+
+    def _on_destroy(self, *_):
+        if self._log_timer is not None:
+            GLib.source_remove(self._log_timer)
+            self._log_timer = None
+
+    # --- sol sütun ---
+
+    def _build_left(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        tabs = Gtk.Box(spacing=6)
+        tabs.set_homogeneous(True)
+        self._tab_cpu = widgets.RButton("CPU", icon="cpu", accent=widgets.GRAY, height=32)
+        self._tab_gpu = widgets.RButton("GPU", icon="gpu", accent=widgets.GRAY, height=32)
+        self._tab_cpu.connect("clicked", lambda *_: self._select_tab("cpu"))
+        self._tab_gpu.connect("clicked", lambda *_: self._select_tab("gpu"))
+        tabs.pack_start(self._tab_cpu, True, True, 0)
+        tabs.pack_start(self._tab_gpu, True, True, 0)
+        box.pack_start(tabs, False, False, 0)
+
+        self._cpu_panel = self._build_cpu_panel()
+        self._gpu_panel = self._build_gpu_panel()
+        box.pack_start(self._cpu_panel, True, True, 0)
+        box.pack_start(self._gpu_panel, True, True, 0)
+        return box
+
+    def _select_tab(self, name):
+        is_cpu = name == "cpu"
+        self._tab_cpu.set_active(is_cpu)
+        self._tab_gpu.set_active(not is_cpu)
+        self._cpu_panel.set_visible(is_cpu)
+        self._gpu_panel.set_visible(not is_cpu)
+
+    def _build_cpu_panel(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
+        hdr, _ = widgets.header("gauge", "Güç Modu")
+        box.pack_start(hdr, False, False, 0)
+        self._profile_combo = widgets.combo(PROFILES, lambda *_: self._send_cpu())
+        box.pack_start(self._profile_combo, False, False, 0)
+
+        hdr, _ = widgets.header("boost", "CPU Artışı")
+        hdr.set_margin_top(4)
+        box.pack_start(hdr, False, False, 0)
+        self._boost_combo = widgets.combo(BOOST_ITEMS, lambda *_: self._send_cpu())
+        box.pack_start(self._boost_combo, False, False, 0)
+
+        self._power_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self._power_box.set_margin_top(6)
+        hdr, _ = widgets.header("cpu", "Güç Sınırları (PPT)")
+        self._power_box.pack_start(hdr, False, False, 0)
+
+        self._pl1_val, self._pl1 = self._add_slider(
+            self._power_box, "Sürekli (PL1)", config.POWER_MIN, config.POWER_MAX, 1,
+            self._on_pl1_changed, lambda *_: self._send_power())
+        self._pl2_val, self._pl2 = self._add_slider(
+            self._power_box, "Turbo (PL2)", config.POWER_MIN, config.POWER_MAX, 1,
+            self._on_pl2_changed, lambda *_: self._send_power())
+
+        self._power_check = Gtk.CheckButton(label="Güç Sınırlarını Uygula")
+        self._power_check.set_margin_top(4)
+        self._power_check.connect("toggled", lambda *_: self._send_power())
+        self._power_box.pack_start(self._power_check, False, False, 0)
+        box.pack_start(self._power_box, False, False, 0)
+        return box
+
+    def _build_gpu_panel(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self._gpu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        hdr, _ = widgets.header("gpu", "GPU Ayarları")
+        self._gpu_box.pack_start(hdr, False, False, 0)
+
+        self._core_val, self._core = self._add_slider(
+            self._gpu_box, "Çekirdek Frekans Dengesi", nvidia.CORE_MIN, nvidia.CORE_MAX, 5,
+            lambda v: self._core_val.set_text(f"{v:+d} MHz"),
+            lambda *_: self._send_gpu_tuning())
+        self._mem_val, self._mem = self._add_slider(
+            self._gpu_box, "Bellek Frekans Dengesi", nvidia.MEMORY_MIN, nvidia.MEMORY_MAX, 10,
+            lambda v: self._mem_val.set_text(f"{v:+d} MHz"),
+            lambda *_: self._send_gpu_tuning())
+        self._clock_val, self._clock = self._add_slider(
+            self._gpu_box, "Çekirdek Frekans Sınırı", nvidia.CLOCK_MIN, nvidia.CLOCK_MAX, 50,
+            self._set_clock_label,
+            lambda *_: self._send_gpu_tuning())
+
+        self._gpu_check = Gtk.CheckButton(label="GPU Ayarlarını Uygula")
+        self._gpu_check.set_margin_top(4)
+        self._gpu_check.connect("toggled", lambda *_: self._send_gpu_tuning())
+        self._gpu_box.pack_start(self._gpu_check, False, False, 0)
+        box.pack_start(self._gpu_box, False, False, 0)
+
+        warn = widgets.label("Aşırı değerler sürücünün çökmesine yol açabilir.",
+                             "gh-muted", wrap=True)
+        warn.set_margin_top(4)
+        box.pack_start(warn, False, False, 0)
+        return box
+
+    def _add_slider(self, parent, caption, low, high, step, on_changed, on_commit):
+        row = Gtk.Box(spacing=6)
+        row.pack_start(widgets.label(caption), True, True, 0)
+        val_label = widgets.label("", "gh-title", xalign=1.0)
+        row.pack_end(val_label, False, False, 0)
+        slider = widgets.Slider(low, high, step)
+        slider.connect("changed", lambda _s, v: on_changed(v))
+        slider.connect("committed", lambda _s, v: on_commit(v))
+        parent.pack_start(row, False, False, 0)
+        parent.pack_start(slider, False, False, 0)
+        return val_label, slider
+
+    def _set_clock_label(self, value):
+        self._clock_val.set_text("Varsayılan" if value >= nvidia.CLOCK_MAX else f"{value} MHz")
+
+    # --- sağ sütun ---
+
+    def _build_right(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+
+        mode_tools = Gtk.Box(spacing=4)
+        self._mode_combo = widgets.combo([], self._on_mode_changed)
+        self._btn_add = widgets.RButton("+", secondary=True, height=28)
+        self._btn_rename = widgets.RButton("✎", secondary=True, height=28)
+        self._btn_remove = widgets.RButton("−", secondary=True, height=28)
+        for btn, tip, cb in (
+            (self._btn_add, "Yeni özel mod ekle", self._on_add_mode),
+            (self._btn_rename, "Modu yeniden adlandır", self._on_rename_mode),
+            (self._btn_remove, "Özel modu sil", self._on_remove_mode),
+        ):
+            btn.set_size_request(30, 28)
+            btn.set_tooltip_text(tip)
+            btn.connect("clicked", lambda _b, fn=cb: fn())
+        mode_tools.pack_start(self._mode_combo, False, False, 0)
+        mode_tools.pack_start(self._btn_add, False, False, 0)
+        mode_tools.pack_start(self._btn_rename, False, False, 0)
+        mode_tools.pack_start(self._btn_remove, False, False, 0)
+
+        hdr, self._fan_title = widgets.header("fan", "Fan Eğrileri: Dengeli", mode_tools)
+        self._fan_title.set_ellipsize(Pango.EllipsizeMode.END)
+        self._fan_title.set_max_width_chars(20)
+        box.pack_start(hdr, False, False, 0)
+
+        self._chart = FanCurveChart(self._on_curve_commit)
+        box.pack_start(self._chart, False, False, 0)
+
+        self._hyst_up, self._hyst_up_val = self._add_hyst(box, "Histerezis Artış")
+        self._hyst_down, self._hyst_down_val = self._add_hyst(box, "Histerezis Azalış")
+
+        preset_row = Gtk.Box(spacing=6)
+        self._preset_buttons = []
+        for name, pts in PRESETS:
+            btn = widgets.RButton(name, secondary=True, accent=widgets.STANDARD, height=32)
+            btn.connect("clicked", lambda _b, n=name, p=pts: self._apply_preset(n, p))
+            preset_row.pack_start(btn, True, True, 0)
+            self._preset_buttons.append((btn, pts))
+
+        self._btn_record = widgets.RButton(
+            "Termal Kayıt", secondary=True, accent=widgets.TURBO, height=32)
+        self._btn_record.connect("clicked", lambda *_: self._toggle_recording())
+        self._btn_report = widgets.RButton("Rapor", secondary=True, height=32)
+        self._btn_report.connect("clicked", lambda *_: self._open_report())
+        preset_row.pack_start(self._btn_record, True, True, 0)
+        preset_row.pack_start(self._btn_report, True, True, 0)
+        box.pack_start(preset_row, False, False, 0)
+
+        footer = Gtk.Box(spacing=8)
+        reset_btn = widgets.RButton("Fabrika Ayarları", secondary=True, height=32)
+        reset_btn.connect("clicked", lambda *_: self._on_reset())
+        self._fan_check = Gtk.CheckButton(label="Fan Eğrisini Uygula")
+        self._fan_check.connect("toggled", lambda *_: self._send_fan())
+        footer.pack_start(reset_btn, False, False, 0)
+        footer.pack_end(self._fan_check, False, False, 0)
+        box.pack_start(footer, False, False, 0)
+        return box
+
+    def _add_hyst(self, parent, caption):
+        row = Gtk.Box(spacing=8)
+        lbl = widgets.label(caption)
+        lbl.set_size_request(115, -1)
+        val_lbl = widgets.label(HYST_LABELS[2], xalign=1.0)
+        val_lbl.set_size_request(82, -1)
+        slider = widgets.Slider(1, config.HYST_MAX, 1)
+        slider.connect("changed", lambda _s, v: val_lbl.set_text(HYST_LABELS[v - 1]))
+        slider.connect("committed", lambda *_: self._send_fan())
+        row.pack_start(lbl, False, False, 0)
+        row.pack_start(slider, True, True, 0)
+        row.pack_end(val_lbl, False, False, 0)
+        parent.pack_start(row, False, False, 0)
+        return slider, val_lbl
+
+    # --- olaylar ---
+
+    def _on_pl1_changed(self, value):
+        self._pl1_val.set_text(f"{value}W")
+        if value > self._pl2.get_value():
+            self._pl2.set_value(value)
+            self._pl2_val.set_text(f"{value}W")
+
+    def _on_pl2_changed(self, value):
+        self._pl2_val.set_text(f"{value}W")
+        if value < self._pl1.get_value():
+            self._pl1.set_value(value)
+            self._pl1_val.set_text(f"{value}W")
+
+    def _send_cpu(self):
+        if self._updating:
+            return
+        profile = self._profile_combo.get_active_id()
+        boost = self._boost_combo.get_active_id() == "on"
+        if profile:
+            self._app.send("cpu", "set_cpu", mode=self._mode, boost=boost, profile=profile)
+
+    def _send_power(self):
+        if self._updating:
+            return
+        self._app.send(
+            "power", "set_power", mode=self._mode,
+            enabled=self._power_check.get_active(),
+            pl1=self._pl1.get_value(), pl2=self._pl2.get_value(),
+        )
+
+    def _send_gpu_tuning(self):
+        if self._updating:
+            return
+        self._app.send(
+            "gpu_tuning", "set_gpu_tuning", mode=self._mode,
+            enabled=self._gpu_check.get_active(),
+            core=self._core.get_value(),
+            memory=self._mem.get_value(),
+            clock=self._clock.get_value(),
+        )
+
+    def _send_fan(self, points=None, enabled=None, hyst_up=None, hyst_down=None):
+        if self._updating:
+            return
+        pts = self._chart._points if points is None else points
+        on = self._fan_check.get_active() if enabled is None else enabled
+        up = self._hyst_up.get_value() if hyst_up is None else hyst_up
+        down = self._hyst_down.get_value() if hyst_down is None else hyst_down
+        self._chart.set_curve(pts, on)
+        self._sync_presets(pts)
+        self._app.send(
+            "fan", "set_fan", mode=self._mode, enabled=on,
+            curve=copy.deepcopy(pts), hyst_up=up, hyst_down=down,
+        )
+
+    def _on_curve_commit(self, points):
+        self._send_fan(points=points)
+
+    def _apply_preset(self, name, points):
+        self._updating = True
+        try:
+            self._fan_check.set_active(True)
+        finally:
+            self._updating = False
+        self._send_fan(points=points, enabled=True)
+        self._log.event(self._app.status, f"Ön ayar: {name}")
+
+    def _on_reset(self):
+        status = self._app.status
+        if not status:
+            return
+        base = status["config"]["modes"][self._mode]["base"]
+        pts = copy.deepcopy(curve.DEFAULT_CURVES[base])
+        self._updating = True
+        try:
+            self._fan_check.set_active(False)
+            self._hyst_up.set_value(3)
+            self._hyst_up_val.set_text(HYST_LABELS[2])
+            self._hyst_down.set_value(3)
+            self._hyst_down_val.set_text(HYST_LABELS[2])
+        finally:
+            self._updating = False
+        self._send_fan(points=pts, enabled=False, hyst_up=3, hyst_down=3)
+
+    def _on_mode_changed(self, mode_id):
+        if self._updating or not mode_id or mode_id == self._mode:
+            return
+        self._app.send("mode", "set_mode", mode=mode_id)
+
+    def _prompt_name(self, title, initial=""):
+        dialog = Gtk.Dialog(title=title, transient_for=self, modal=True)
+        dialog.add_button("İptal", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Tamam", Gtk.ResponseType.OK)
+        dialog.set_default_response(Gtk.ResponseType.OK)
+        dialog.get_style_context().add_class("gh-window")
+        entry = Gtk.Entry(text=initial, max_length=24, activates_default=True)
+        entry.set_margin_top(10)
+        entry.set_margin_bottom(10)
+        entry.set_margin_start(12)
+        entry.set_margin_end(12)
+        dialog.get_content_area().add(entry)
+        dialog.show_all()
+        resp = dialog.run()
+        text = entry.get_text().strip()
+        dialog.destroy()
+        return text if resp == Gtk.ResponseType.OK and text else None
+
+    def _on_add_mode(self):
+        name = self._prompt_name("Yeni Özel Mod")
+        if name:
+            self._app.send("mode", "add_mode", name=name)
+
+    def _on_rename_mode(self):
+        status = self._app.status
+        if not status or not self._mode.startswith("custom"):
+            return
+        current = status["config"]["modes"][self._mode]["name"]
+        name = self._prompt_name("Modu Yeniden Adlandır", current)
+        if name and name != current:
+            self._app.send("mode", "rename_mode", mode=self._mode, name=name)
+
+    def _on_remove_mode(self):
+        status = self._app.status
+        if not status or not self._mode.startswith("custom"):
+            return
+        current = status["config"]["modes"][self._mode]["name"]
+        if self._app.confirm(self, "Modu Sil", f'"{current}" modu silinsin mi?', "Sil"):
+            self._app.send("mode", "remove_mode", mode=self._mode)
+
+    # --- termal kayıt ---
+
+    def _toggle_recording(self):
+        if self._log.recording:
+            self._log.stop()
+            if self._log_timer is not None:
+                GLib.source_remove(self._log_timer)
+                self._log_timer = None
+            self._last_logged_mode = None
+        else:
+            if not self._log.start():
+                self._app.show_error("Termal kayıt başlatılamadı")
+                return
+            self._log_ticks = 0
+            self._last_logged_mode = self._mode
+            self._log.sample(self._app.status)
+            self._log_timer = GLib.timeout_add(1000, self._on_log_tick)
+        self._update_record_button()
+        if self._report and self._report.get_visible():
+            self._report.reload()
+
+    def _on_log_tick(self):
+        if not self._log.recording:
+            self._log_timer = None
+            return False
+        self._log_ticks += 1
+        if self._log_ticks % 5 == 0:
+            self._log.sample(self._app.status)
+        self._update_record_button()
+        return True
+
+    def _update_record_button(self):
+        if self._log.recording:
+            self._btn_record.set_active(True)
+            self._btn_record.set_text(f"Durdur · {format_elapsed(self._log.elapsed())}")
+        else:
+            self._btn_record.set_active(False)
+            self._btn_record.set_text("Termal Kayıt")
+
+    def _open_report(self):
+        if self._report is None:
+            self._report = ReportWindow(self._app, self._log)
+        self._report.reload()
+        self._report.show_all()
+        self._report.present()
+
+    # --- durum güncelleme ---
+
+    def _sync_presets(self, points):
+        for btn, preset in self._preset_buttons:
+            btn.set_active(points == preset)
+
+    def update(self, status):
+        self._update_record_button()
+        if not status:
+            self._cpu_panel.set_sensitive(False)
+            self._gpu_panel.set_sensitive(False)
+            self._chart.set_sensitive(False)
+            return
+
+        cfg = status["config"]
+        modes = cfg["modes"]
+        mode_id = cfg["mode"]
+        item = modes[mode_id]
+        self._mode = mode_id
+
+        if self._log.recording and self._last_logged_mode != mode_id:
+            self._last_logged_mode = mode_id
+            self._log.event(status, f"Mod: {item['name']}")
+
+        sensors = status.get("sensors") or {}
+        temps = [t for t in (sensors.get("cpu_temp"), sensors.get("gpu_temp")) if t is not None]
+        self._chart.set_temp(max(temps) if temps else None)
+
+        self._updating = True
+        try:
+            self._cpu_panel.set_sensitive(True)
+            self._chart.set_sensitive(True)
+
+            self._fan_title.set_text(f"Fan Eğrileri: {item['name']}")
+            mode_pairs = [(k, v["name"]) for k, v in modes.items()]
+            if not self._app.is_locked("mode"):
+                if mode_pairs != self._mode_keys:
+                    self._mode_keys = mode_pairs
+                    self._mode_combo.remove_all()
+                    for k, name in mode_pairs:
+                        self._mode_combo.append(k, name)
+                self._mode_combo.set_active_id(mode_id)
+            is_custom = mode_id.startswith("custom")
+            self._btn_rename.set_sensitive(is_custom)
+            self._btn_remove.set_sensitive(is_custom)
+
+            if not self._app.is_locked("cpu"):
+                self._profile_combo.set_active_id(item["profile"])
+                self._boost_combo.set_active_id("on" if item["boost"] else "off")
+
+            power_ok = bool(status.get("power_supported"))
+            self._power_box.set_sensitive(power_ok)
+            if not self._app.is_locked("power"):
+                self._power_check.set_active(item["power_enabled"])
+                if not self._pl1.dragging:
+                    self._pl1.set_value(item["pl1"])
+                    self._pl1_val.set_text(f"{item['pl1']}W")
+                if not self._pl2.dragging:
+                    self._pl2.set_value(item["pl2"])
+                    self._pl2_val.set_text(f"{item['pl2']}W")
+
+            gpu = status.get("gpu") or {}
+            gpu_ok = bool(gpu.get("driver")) and gpu.get("mode") != "intel"
+            self._gpu_panel.set_sensitive(True)
+            self._gpu_box.set_sensitive(gpu_ok)
+            if not self._app.is_locked("gpu_tuning"):
+                tuning = item["gpu"]
+                self._gpu_check.set_active(tuning["enabled"])
+                if not self._core.dragging:
+                    self._core.set_value(tuning["core"])
+                    self._core_val.set_text(f"{tuning['core']:+d} MHz")
+                if not self._mem.dragging:
+                    self._mem.set_value(tuning["memory"])
+                    self._mem_val.set_text(f"{tuning['memory']:+d} MHz")
+                if not self._clock.dragging:
+                    self._clock.set_value(tuning["clock"])
+                    self._set_clock_label(tuning["clock"])
+
+            if not self._app.is_locked("fan") and not self._chart.dragging:
+                self._fan_check.set_active(item["fan_enabled"])
+                self._chart.set_curve(item["curve"], item["fan_enabled"])
+                if not self._hyst_up.dragging:
+                    self._hyst_up.set_value(item["hyst_up"])
+                    self._hyst_up_val.set_text(HYST_LABELS[item["hyst_up"] - 1])
+                if not self._hyst_down.dragging:
+                    self._hyst_down.set_value(item["hyst_down"])
+                    self._hyst_down_val.set_text(HYST_LABELS[item["hyst_down"] - 1])
+                self._sync_presets(item["curve"])
+        finally:
+            self._updating = False

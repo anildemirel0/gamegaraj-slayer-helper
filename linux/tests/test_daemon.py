@@ -10,8 +10,6 @@ from slayer_helper import client, config, daemon, display, ec
 
 
 class FakeSys:
-    PROFILES = {"silent": "power-saver", "balanced": "balanced", "turbo": "performance"}
-
     def __init__(self, power_limits=(55_000_000, 100_000_000)):
         self.profile = "balanced"
         self.limits = power_limits
@@ -20,12 +18,38 @@ class FakeSys:
         self.temp = 45
         self.gpu = "on-demand"
         self.gpu_calls = []
+        self.boost = True
+        self.aspm = "default"
+        self.runtime_auto = None
+        self.wakeup = {"eth": True, "wifi": False}
+        self.nv_service = None
+        self.percent = 80
 
     def power_profile(self):
         return self.profile
 
-    def set_power_profile(self, mode):
-        self.profile = self.PROFILES[mode]
+    def set_power_profile(self, profile):
+        self.profile = profile
+
+    def set_boost(self, enabled):
+        self.boost = enabled
+
+    def set_aspm(self, policy):
+        self.aspm = policy
+
+    def set_gpu_runtime(self, auto):
+        self.runtime_auto = auto
+
+    def set_net_wakeup(self, paths, enabled):
+        changed = [p for p in (paths or self.wakeup) if self.wakeup[p] != enabled]
+        self.wakeup.update(dict.fromkeys(changed, enabled))
+        return changed
+
+    def set_nvidia_service(self, running):
+        self.nv_service = running
+
+    def energy(self):
+        return None
 
     def get_power_limits(self):
         return self.limits
@@ -38,7 +62,7 @@ class FakeSys:
         return self.ac
 
     def battery(self):
-        return {"percent": 80, "status": "Charging", "watts": 20.0, "health": 95}
+        return {"percent": self.percent, "status": "Charging", "watts": 20.0, "health": 95}
 
     def cpu_temp(self):
         return self.temp
@@ -88,6 +112,76 @@ class DaemonTest(unittest.TestCase):
         svc.start()
         svc.tick()
         return svc
+
+    def test_cpu_boost_and_profile(self):
+        svc = self._service()
+        svc.handle({"cmd": "set_cpu", "mode": "balanced", "boost": False, "profile": "power-saver"})
+        self.assertFalse(self.sys.boost)
+        self.assertEqual(self.sys.profile, "power-saver")
+        svc.handle({"cmd": "set_mode", "mode": "turbo"})
+        self.assertTrue(self.sys.boost)
+        svc.handle({"cmd": "set_mode", "mode": "balanced"})
+        svc.stop()
+        self.assertTrue(self.sys.boost)
+
+    def test_custom_modes(self):
+        svc = self._service()
+        st = svc.handle({"cmd": "add_mode", "name": "Oyun"})
+        self.assertEqual(st["config"]["mode"], "custom1")
+        svc.handle({"cmd": "rename_mode", "mode": "custom1", "name": "Film"})
+        svc.handle({"cmd": "set_auto_mode", "enabled": True, "ac": "custom1", "battery": "silent"})
+        saved = config.load(self.state_path)
+        self.assertEqual(saved["modes"]["custom1"]["name"], "Film")
+        st = svc.handle({"cmd": "remove_mode", "mode": "custom1"})
+        self.assertEqual(st["config"]["mode"], "balanced")
+        self.assertEqual(st["config"]["auto_mode"]["ac"], "balanced")
+        for bad in ({"cmd": "remove_mode", "mode": "turbo"}, {"cmd": "add_mode", "name": " "},
+                    {"cmd": "set_option", "name": "mode", "enabled": True},
+                    {"cmd": ["set_mode"]}):
+            with self.assertRaises(ValueError):
+                svc.handle(bad)
+
+    def test_options_restore_only_what_changed(self):
+        svc = self._service()
+        self.assertTrue(self.sys.runtime_auto)
+        svc.handle({"cmd": "set_option", "name": "aspm_off", "enabled": True})
+        self.assertEqual(self.sys.aspm, "performance")
+        self.sys.ac = False
+        svc.tick()
+        self.assertEqual(self.sys.aspm, "default")
+        svc.handle({"cmd": "set_option", "name": "net_sleep_off", "enabled": True})
+        self.assertEqual(self.sys.wakeup, {"eth": False, "wifi": False})
+        svc.handle({"cmd": "set_option", "name": "net_sleep_off", "enabled": False})
+        self.assertEqual(self.sys.wakeup, {"eth": True, "wifi": False})
+        self.assertIsNone(self.sys.nv_service)
+        svc.handle({"cmd": "set_option", "name": "nv_services", "enabled": True})
+        self.assertFalse(self.sys.nv_service)
+
+    def test_charge_full_is_one_time(self):
+        svc = self._service()
+        svc.handle({"cmd": "set_charge_limit", "limit": 80})
+        svc.handle({"cmd": "set_charge_full", "enabled": True})
+        self.assertFalse(self.dev.charge_gate_open())
+        self.assertEqual(svc.cfg["charge_limit"], 80)
+        self.sys.percent = 100
+        svc.next_charge_check = 0.0
+        svc.tick()
+        self.assertFalse(svc.charge_full)
+        self.assertTrue(self.dev.charge_gate_open())
+
+    def test_fn_lock_and_keyboard_idle(self):
+        self.dev.write(ec.FN_LOCK, 0x03)
+        svc = self._service()
+        self.assertEqual(self.dev.read(ec.FN_LOCK), 0x03)
+        svc.handle({"cmd": "set_fn_lock", "enabled": True})
+        self.assertEqual(self.dev.read(ec.FN_LOCK), 0x13)
+        svc.handle({"cmd": "set_keyboard", "color": [1, 2, 3], "brightness": 3})
+        before = self.dev.read(ec.KBD_STATUS)
+        svc.handle({"cmd": "set_keyboard_idle", "idle": True})
+        self.assertTrue(self.dev.read(ec.KBD_STATUS) & ec.KBD_POWER_OFF)
+        svc.handle({"cmd": "set_keyboard_idle", "idle": False})
+        self.assertEqual(self.dev.read(ec.KBD_STATUS) & 0xEF, before & 0xEF)
+        self.assertEqual(svc.cfg["keyboard"]["brightness"], 3)
 
     def test_charge_gate_lost_rewritten_by_tick(self):
         svc = self._service()

@@ -3,12 +3,42 @@
 import copy
 import json
 import os
+import re
 
-from . import curve
+from . import curve, nvidia
 
-MODES = ("silent", "balanced", "turbo")
+MODES = {"silent": "Sessiz", "balanced": "Dengeli", "turbo": "Turbo"}
+CUSTOM_ID = re.compile(r"custom[1-9]\d?")
+CUSTOM_MAX = 10
+PROFILES = ("power-saver", "balanced", "performance")
 GPU_MODES = ("intel", "on-demand", "nvidia")
 POWER_MIN, POWER_MAX = 15, 157  # W; üst sınır i7-14650HX'in azami turbo gücü
+HYST_MAX = 5
+
+# Açık/kapalı seçenekler ("set_option" komutu)
+OPTIONS = {
+    "gpu_auto": True,       # dGPU boştayken uyusun (İyileştirilmiş)
+    "aspm_off": False,      # şarjdayken PCIe güç tasarrufu kapalı
+    "net_sleep_off": False,  # ağ kartları bilgisayarı uykudan uyandıramaz
+    "nv_services": False,   # NVIDIA hizmeti dGPU durumunu izlesin
+}
+
+
+def mode_defaults(base):
+    return {
+        "name": MODES[base],
+        "base": base,
+        "fan_enabled": False,
+        "curve": copy.deepcopy(curve.DEFAULT_CURVES[base]),
+        "hyst_up": 3,
+        "hyst_down": 3,
+        "power_enabled": False,
+        "pl1": 55,
+        "pl2": 100,
+        "boost": True,
+        "profile": PROFILES[list(MODES).index(base)],
+        "gpu": {"enabled": False, "core": 0, "memory": 0, "clock": nvidia.CLOCK_MAX},
+    }
 
 
 def defaults():
@@ -17,16 +47,9 @@ def defaults():
         "auto_mode": {"enabled": False, "ac": "balanced", "battery": "silent"},
         "charge_limit": 100,
         "keyboard": {"color": [255, 255, 255], "brightness": 2, "managed": False},
-        "modes": {
-            name: {
-                "fan_enabled": False,
-                "curve": copy.deepcopy(curve.DEFAULT_CURVES[name]),
-                "power_enabled": False,
-                "pl1": 55,
-                "pl2": 100,
-            }
-            for name in MODES
-        },
+        "fn_lock": None,  # None: kullanıcı değiştirmediyse EC'deki değere dokunma
+        **OPTIONS,
+        "modes": {name: mode_defaults(name) for name in MODES},
     }
 
 
@@ -42,9 +65,15 @@ def boolean(value, name):
     return value
 
 
-def mode_name(value):
-    if value not in MODES:
+def mode_name(value, cfg):
+    if not isinstance(value, str) or value not in cfg["modes"]:
         raise ValueError("Geçersiz performans modu")
+    return value
+
+
+def profile(value):
+    if value not in PROFILES:
+        raise ValueError("Geçersiz güç profili")
     return value
 
 
@@ -66,15 +95,59 @@ def power(pl1, pl2):
     return pl1, pl2
 
 
+def text(value, name, limit):
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise ValueError(f"{name} geçersiz")
+    return value.strip()
+
+
+def gpu_tuning(raw):
+    return {
+        "enabled": boolean(raw["enabled"], "GPU ayarı"),
+        "core": integer(raw["core"], nvidia.CORE_MIN, nvidia.CORE_MAX, "Çekirdek ofseti"),
+        "memory": integer(raw["memory"], nvidia.MEMORY_MIN, nvidia.MEMORY_MAX, "Bellek ofseti"),
+        "clock": integer(raw["clock"], nvidia.CLOCK_MIN, nvidia.CLOCK_MAX, "Çekirdek sınırı"),
+    }
+
+
+def _mode(raw, base, builtin):
+    # Eski sürümün dosyasında olmayan alanlar varsayılanla dolar.
+    raw = {**mode_defaults(base), **raw}
+    pl1, pl2 = power(raw["pl1"], raw["pl2"])
+    return {
+        "name": MODES[base] if builtin else text(raw["name"], "Mod adı", 24),
+        "base": base,
+        "fan_enabled": boolean(raw["fan_enabled"], "Fan eğrisi"),
+        "curve": curve.validate(raw["curve"]),
+        "hyst_up": integer(raw["hyst_up"], 1, HYST_MAX, "Histerezis"),
+        "hyst_down": integer(raw["hyst_down"], 1, HYST_MAX, "Histerezis"),
+        "power_enabled": boolean(raw["power_enabled"], "Güç sınırı"),
+        "pl1": pl1,
+        "pl2": pl2,
+        "boost": boolean(raw["boost"], "CPU Boost"),
+        "profile": profile(raw["profile"]),
+        "gpu": gpu_tuning(raw["gpu"]),
+    }
+
+
 def _merge(raw):
     """Kayıtlı ayarları doğrulayarak varsayılanların üstüne koyar."""
     cfg = defaults()
-    cfg["mode"] = mode_name(raw["mode"])
+    modes = raw["modes"]
+    for name in MODES:
+        cfg["modes"][name] = _mode(modes[name], name, True)
+    for name, item in modes.items():
+        if name not in MODES:
+            if not CUSTOM_ID.fullmatch(name) or item["base"] not in MODES:
+                raise ValueError("Geçersiz özel mod")
+            cfg["modes"][name] = _mode(item, item["base"], False)
+
+    cfg["mode"] = mode_name(raw["mode"], cfg)
     auto = raw["auto_mode"]
     cfg["auto_mode"] = {
         "enabled": boolean(auto["enabled"], "Otomatik mod"),
-        "ac": mode_name(auto["ac"]),
-        "battery": mode_name(auto["battery"]),
+        "ac": mode_name(auto["ac"], cfg),
+        "battery": mode_name(auto["battery"], cfg),
     }
     cfg["charge_limit"] = charge_limit(raw["charge_limit"])
     kbd = raw["keyboard"]
@@ -83,16 +156,10 @@ def _merge(raw):
         "brightness": integer(kbd["brightness"], 0, 4, "Parlaklık"),
         "managed": boolean(kbd["managed"], "Klavye"),
     }
-    for name in MODES:
-        item = raw["modes"][name]
-        pl1, pl2 = power(item["pl1"], item["pl2"])
-        cfg["modes"][name] = {
-            "fan_enabled": boolean(item["fan_enabled"], "Fan eğrisi"),
-            "curve": curve.validate(item["curve"]),
-            "power_enabled": boolean(item["power_enabled"], "Güç sınırı"),
-            "pl1": pl1,
-            "pl2": pl2,
-        }
+    for name in OPTIONS:
+        cfg[name] = boolean(raw.get(name, cfg[name]), name)
+    if raw.get("fn_lock") is not None:
+        cfg["fn_lock"] = boolean(raw["fn_lock"], "FN-Lock")
     return cfg
 
 
@@ -103,7 +170,7 @@ def load(path):
             return _merge(json.load(f))
     except FileNotFoundError:
         return None
-    except (KeyError, TypeError, json.JSONDecodeError) as e:
+    except (KeyError, TypeError, AttributeError, json.JSONDecodeError) as e:
         raise ValueError(f"Ayar dosyası bozuk: {e}") from e
 
 

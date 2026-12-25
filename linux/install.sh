@@ -26,8 +26,9 @@ if ((${#need[@]})); then apt-get install -y "${need[@]}"; fi
 echo "==> Uygulama"
 systemctl stop slayer-helper.service 2>/dev/null || true
 rm -rf "$lib"
-install -d "$lib/slayer_helper"
+install -d "$lib/slayer_helper/icons"
 install -m 644 "$here"/slayer_helper/*.py "$lib/slayer_helper/"
+install -m 644 "$here"/slayer_helper/icons/*.png "$lib/slayer_helper/icons/"
 install -m 755 "$here/data/slayer-helper" /usr/local/bin/slayer-helper
 install -Dm 644 "$here/data/slayer-helper.desktop" /usr/share/applications/slayer-helper.desktop
 install -Dm 644 "$here/data/slayer-helper.svg" /usr/share/icons/hicolor/scalable/apps/slayer-helper.svg

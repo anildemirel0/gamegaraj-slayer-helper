@@ -16,7 +16,7 @@ import socketserver
 import threading
 import time
 
-from . import VERSION, config, curve, system
+from . import VERSION, config, curve, nvidia, system
 from .ec import CPU_TEMP, DEVICE, EC, GPU_TEMP, MAIN_FAN_RPM, PWM_MAX, SECOND_FAN_RPM
 
 SOCKET = "/run/slayer-helper/daemon.sock"
@@ -39,9 +39,18 @@ class Service:
         self.runner = None
         self.fan_failures = 0
         self.duty = None
-        self.sensors = {"cpu_temp": None, "gpu_temp": None, "fan1": None, "fan2": None}
+        self.sensors = {"cpu_temp": None, "gpu_temp": None, "fan1": None, "fan2": None,
+                        "cpu_watts": None}
+        self.energy = None
         self.stock_limits = self.sys.get_power_limits()
         self.limits_changed = False
+        self.boost_changed = False
+        self.aspm_changed = False
+        self.wakeup_changed = []
+        self.gpu_tuned = False
+        self.charge_full = False
+        self.kbd_saved = None
+        self.fn_lock = None
         self.ac = self.sys.on_ac()
         self.ec_ready = False
         self.gpu_reboot = False
@@ -60,8 +69,8 @@ class Service:
             self.cfg = config.defaults()
             # İlk açılışta kullanıcının o anki güç profilini değiştirme.
             profile = self._guard("profile", self.sys.power_profile)
-            for mode, name in system.PROFILES.items():
-                if name == profile:
+            for mode in config.MODES:
+                if self.cfg["modes"][mode]["profile"] == profile:
                     self.cfg["mode"] = mode
 
     def _guard(self, key, func, *args):
@@ -88,14 +97,57 @@ class Service:
             if self.cfg["auto_mode"]["enabled"]:
                 self.cfg["mode"] = self.cfg["auto_mode"]["ac" if self.ac else "battery"]
             self.apply_mode()
+            self.apply_options()
+
+    def current(self):
+        return self.cfg["modes"][self.cfg["mode"]]
 
     def apply_mode(self):
-        self._guard("profile", self.sys.set_power_profile, self.cfg["mode"])
+        self.apply_cpu()
         self.apply_power()
         self.apply_fan()
+        self.apply_gpu_tuning()
+
+    def apply_cpu(self):
+        item = self.current()
+        self._guard("profile", self.sys.set_power_profile, item["profile"])
+        if not item["boost"] or self.boost_changed:
+            self.boost_changed = not item["boost"]
+            self._guard("boost", self.sys.set_boost, item["boost"])
+
+    def apply_gpu_tuning(self):
+        gpu = self.current()["gpu"]
+        if gpu["enabled"]:
+            self.gpu_tuned = True
+            self._guard("gpu_tuning", nvidia.apply, gpu["core"], gpu["memory"], gpu["clock"])
+        elif self.gpu_tuned:
+            self._guard("gpu_tuning", nvidia.apply, 0, 0, nvidia.CLOCK_MAX)
+            self.gpu_tuned = "gpu_tuning" in self.errors
+        else:
+            self.errors.pop("gpu_tuning", None)
+
+    def apply_options(self):
+        """Mod dışındaki sistem seçenekleri; yalnızca değiştirdiklerimizi geri alır."""
+        self._guard("gpu_auto", self.sys.set_gpu_runtime, self.cfg["gpu_auto"])
+        self.apply_aspm()
+        if self.cfg["net_sleep_off"]:
+            changed = self._guard("net_sleep", self.sys.set_net_wakeup, None, False)
+            self.wakeup_changed += changed or []
+        elif self.wakeup_changed:
+            self._guard("net_sleep", self.sys.set_net_wakeup, self.wakeup_changed, True)
+            self.wakeup_changed = []
+        if self.cfg["nv_services"]:
+            running = self.gpu_mode != "intel" and not self.cfg["gpu_auto"]
+            self._guard("nv_services", self.sys.set_nvidia_service, running)
+
+    def apply_aspm(self):
+        off = self.cfg["aspm_off"] and self.ac
+        if off or self.aspm_changed:
+            self.aspm_changed = off
+            self._guard("aspm", self.sys.set_aspm, "performance" if off else "default")
 
     def apply_power(self):
-        item = self.cfg["modes"][self.cfg["mode"]]
+        item = self.current()
         if item["power_enabled"]:
             if self.stock_limits is None:
                 self.errors["power"] = "RAPL güç sınırı bu sistemde yok"
@@ -114,12 +166,13 @@ class Service:
             self.limits_changed = "power" in self.errors
 
     def apply_fan(self):
-        item = self.cfg["modes"][self.cfg["mode"]]
+        item = self.current()
         self.fan_failures = 0
         self.duty = None
         self.errors.pop("fan", None)
         if item["fan_enabled"]:
-            self.runner = curve.CurveRunner(item["curve"])  # tick() uygular
+            self.runner = curve.CurveRunner(  # tick() uygular
+                item["curve"], item["hyst_up"], item["hyst_down"])
         elif self.runner is not None:
             self.runner = None
             self.release_ec_fan()
@@ -132,18 +185,26 @@ class Service:
 
     def apply_keyboard(self):
         kbd = self.cfg["keyboard"]
+        self.kbd_saved = None
         if kbd["managed"] and self.ec_ready:
             self._guard("keyboard", self.ec.set_keyboard, kbd["color"], kbd["brightness"])
+
+    def apply_fn_lock(self):
+        if self.ec_ready and self.cfg["fn_lock"] is not None:
+            self._guard("fn_lock", self.ec.set_fn_lock, self.cfg["fn_lock"])
+
+    def effective_charge_limit(self):
+        return 100 if self.charge_full else self.cfg["charge_limit"]
 
     def check_charge(self, force=False):
         """Şarj kapısı uçucu bellekte; EC sıfırlanınca yeniden yazılır."""
         if not self.ec_ready:
             return
-        limited = self.cfg["charge_limit"] < 100
+        limit = self.effective_charge_limit()
 
         def sync():
-            if force or self.ec.charge_gate_open() != limited:
-                self.ec.set_charge_limit(self.cfg["charge_limit"])
+            if force or self.ec.charge_gate_open() != (limit < 100):
+                self.ec.set_charge_limit(limit)
 
         self._guard("charge", sync)
 
@@ -161,18 +222,25 @@ class Service:
             if resumed:
                 log.info("Uykudan dönüldü, ayarlar yeniden uygulanıyor")
                 self.apply_mode()
+                self.apply_options()
             if appeared or resumed:
                 self.apply_keyboard()
+                self.apply_fn_lock()
                 self.check_charge(force=self.cfg["charge_limit"] < 100)
 
             now = time.monotonic()
             if now >= self.next_charge_check:
                 self.next_charge_check = now + CHARGE_CHECK_SECONDS
+                if self.charge_full and self.sys.battery()["percent"] == 100:
+                    self.set_charge_full(False)
                 self.check_charge()
 
             ac = self.sys.on_ac()
             if ac != self.ac:
                 self.ac = ac
+                self.apply_aspm()
+                if not ac and self.charge_full:
+                    self.set_charge_full(False)  # tek seferlik: fiş çekilince biter
                 auto = self.cfg["auto_mode"]
                 if auto["enabled"]:
                     self.cfg["mode"] = auto["ac" if ac else "battery"]
@@ -183,17 +251,26 @@ class Service:
             self.drive_fan()
 
     def read_sensors(self):
-        values = {"cpu_temp": None, "gpu_temp": None, "fan1": None, "fan2": None}
+        values = {"cpu_temp": None, "gpu_temp": None, "fan1": None, "fan2": None,
+                  "cpu_watts": self.read_cpu_watts()}
         if self.ec_ready:
             def read():
                 values["cpu_temp"] = self.ec.temperature(CPU_TEMP)
                 values["gpu_temp"] = self.ec.temperature(GPU_TEMP)
                 values["fan1"] = self.ec.fan_rpm(MAIN_FAN_RPM)
                 values["fan2"] = self.ec.fan_rpm(SECOND_FAN_RPM)
+                self.fn_lock = self.ec.fn_lock()
             self._guard("sensors", read)
         if values["cpu_temp"] is None:
             values["cpu_temp"] = self.sys.cpu_temp()
         self.sensors = values
+
+    def read_cpu_watts(self):
+        energy, now = self.sys.energy(), time.monotonic()
+        last, self.energy = self.energy, (energy, now)
+        if energy is None or last is None or last[0] is None or energy < last[0]:
+            return None  # ilk okuma ya da sayaç başa döndü
+        return round((energy - last[0]) / 1e6 / max(now - last[1], 0.1), 1)
 
     def drive_fan(self):
         if self.runner is None:
@@ -234,6 +311,10 @@ class Service:
                 self.runner = None
                 self.release_ec_fan()
             self.restore_power()
+            if self.boost_changed:
+                self._guard("boost", self.sys.set_boost, True)
+            if self.aspm_changed:
+                self._guard("aspm", self.sys.set_aspm, "default")
 
     # --- istekler ---
 
@@ -249,6 +330,8 @@ class Service:
                 "sensors": dict(self.sensors),
                 "fan_active": self.runner is not None and self.duty is not None,
                 "duty": self.duty,
+                "fn_lock": self.fn_lock,
+                "charge_full": self.charge_full,
                 "battery": self.sys.battery(),
                 "gpu": {**self.sys.nvidia(), "mode": self.gpu_mode, "busy": self.gpu_busy,
                         "reboot_required": self.gpu_reboot},
@@ -259,6 +342,8 @@ class Service:
 
     def handle(self, req):
         cmd = req.get("cmd")
+        if not isinstance(cmd, str):
+            raise ValueError("Bilinmeyen komut")
         if cmd == "status":
             return self.status()
         if cmd == "set_gpu_mode":
@@ -271,7 +356,17 @@ class Service:
             "set_fan": self.set_fan,
             "set_power": self.set_power,
             "set_charge_limit": self.set_charge_limit,
+            "set_charge_full": lambda r: self.set_charge_full(
+                config.boolean(r.get("enabled"), "Tam şarj")),
             "set_keyboard": self.set_keyboard,
+            "set_keyboard_idle": self.set_keyboard_idle,
+            "set_fn_lock": self.set_fn_lock,
+            "set_cpu": self.set_cpu,
+            "set_gpu_tuning": self.set_gpu_tuning,
+            "set_option": self.set_option,
+            "add_mode": self.add_mode,
+            "rename_mode": self.rename_mode,
+            "remove_mode": self.remove_mode,
         }.get(cmd)
         if action is None:
             raise ValueError("Bilinmeyen komut")
@@ -281,19 +376,19 @@ class Service:
         return self.status()
 
     def set_mode(self, req):
-        self.cfg["mode"] = config.mode_name(req.get("mode"))
+        self.cfg["mode"] = config.mode_name(req.get("mode"), self.cfg)
         self.apply_mode()
 
     def cycle_mode(self, _req):
-        modes = config.MODES
+        modes = list(self.cfg["modes"])
         self.cfg["mode"] = modes[(modes.index(self.cfg["mode"]) + 1) % len(modes)]
         self.apply_mode()
 
     def set_auto_mode(self, req):
         auto = {
             "enabled": config.boolean(req.get("enabled"), "Otomatik mod"),
-            "ac": config.mode_name(req.get("ac")),
-            "battery": config.mode_name(req.get("battery")),
+            "ac": config.mode_name(req.get("ac"), self.cfg),
+            "battery": config.mode_name(req.get("battery"), self.cfg),
         }
         self.cfg["auto_mode"] = auto
         if auto["enabled"]:
@@ -303,23 +398,105 @@ class Service:
                 self.apply_mode()
 
     def set_fan(self, req):
-        mode = config.mode_name(req.get("mode"))
+        mode = config.mode_name(req.get("mode"), self.cfg)
         enabled = config.boolean(req.get("enabled"), "Fan eğrisi")
         points = curve.validate(req.get("curve"))
-        self.cfg["modes"][mode].update(fan_enabled=enabled, curve=points)
+        item = self.cfg["modes"][mode]
+        up = config.integer(req.get("hyst_up", item["hyst_up"]), 1, config.HYST_MAX, "Histerezis")
+        down = config.integer(
+            req.get("hyst_down", item["hyst_down"]), 1, config.HYST_MAX, "Histerezis")
+        item.update(fan_enabled=enabled, curve=points, hyst_up=up, hyst_down=down)
         if mode == self.cfg["mode"]:
             self.apply_fan()
 
     def set_power(self, req):
-        mode = config.mode_name(req.get("mode"))
+        mode = config.mode_name(req.get("mode"), self.cfg)
         enabled = config.boolean(req.get("enabled"), "Güç sınırı")
         pl1, pl2 = config.power(req.get("pl1"), req.get("pl2"))
         self.cfg["modes"][mode].update(power_enabled=enabled, pl1=pl1, pl2=pl2)
         if mode == self.cfg["mode"]:
             self.apply_power()
 
+    def set_cpu(self, req):
+        mode = config.mode_name(req.get("mode"), self.cfg)
+        boost = config.boolean(req.get("boost"), "CPU Boost")
+        profile = config.profile(req.get("profile"))
+        self.cfg["modes"][mode].update(boost=boost, profile=profile)
+        if mode == self.cfg["mode"]:
+            self.apply_cpu()
+
+    def set_gpu_tuning(self, req):
+        mode = config.mode_name(req.get("mode"), self.cfg)
+        try:
+            self.cfg["modes"][mode]["gpu"] = config.gpu_tuning(req)
+        except KeyError as e:
+            raise ValueError(f"Eksik değer: {e}") from e
+        if mode == self.cfg["mode"]:
+            self.apply_gpu_tuning()
+
+    def add_mode(self, req):
+        """Etkin modu kopyalayıp yeni bir özel mod yapar ve ona geçer."""
+        modes = self.cfg["modes"]
+        free = [f"custom{i}" for i in range(1, config.CUSTOM_MAX + 1) if f"custom{i}" not in modes]
+        if not free:
+            raise ValueError("Daha fazla özel mod eklenemez")
+        name = config.text(req.get("name"), "Mod adı", 24)
+        modes[free[0]] = {**copy.deepcopy(self.current()), "name": name}
+        self.cfg["mode"] = free[0]
+        self.apply_mode()
+
+    def rename_mode(self, req):
+        self.cfg["modes"][self._custom(req)]["name"] = config.text(req.get("name"), "Mod adı", 24)
+
+    def remove_mode(self, req):
+        mode = self._custom(req)
+        base = self.cfg["modes"].pop(mode)["base"]
+        auto = self.cfg["auto_mode"]
+        for key in ("ac", "battery"):
+            if auto[key] == mode:
+                auto[key] = base
+        if self.cfg["mode"] == mode:
+            self.cfg["mode"] = base
+            self.apply_mode()
+
+    def _custom(self, req):
+        mode = config.mode_name(req.get("mode"), self.cfg)
+        if mode in config.MODES:
+            raise ValueError("Hazır modlar değiştirilemez")
+        return mode
+
+    def set_option(self, req):
+        name = req.get("name")
+        if name not in config.OPTIONS:
+            raise ValueError("Bilinmeyen seçenek")
+        self.cfg[name] = config.boolean(req.get("enabled"), "Seçenek")
+        self.apply_options()
+
+    def set_fn_lock(self, req):
+        self.cfg["fn_lock"] = config.boolean(req.get("enabled"), "FN-Lock")
+        self.apply_fn_lock()
+        if self.ec_ready and "fn_lock" not in self.errors:
+            self.fn_lock = self.cfg["fn_lock"]
+
+    def set_keyboard_idle(self, req):
+        """Boşta kalınca klavye ışığını ayarlara dokunmadan kapatır, dönünce açar."""
+        idle = config.boolean(req.get("idle"), "Klavye")
+        if not self.ec_ready:
+            return
+        if idle and self.kbd_saved is None:
+            self.kbd_saved = self._guard("keyboard", self.ec.keyboard_off)
+        elif not idle and self.kbd_saved is not None:
+            saved, self.kbd_saved = self.kbd_saved, None
+            self._guard("keyboard", self.ec.keyboard_restore, saved)
+
+    def set_charge_full(self, enabled):
+        """Kayıtlı sınıra dokunmadan bir kez %100'e kadar şarj eder."""
+        self.charge_full = enabled
+        self.check_charge(force=True)
+
     def set_charge_limit(self, req):
         self.cfg["charge_limit"] = config.charge_limit(req.get("limit"))
+        self.charge_full = False
         self.check_charge(force=True)
 
     def set_keyboard(self, req):
@@ -345,6 +522,7 @@ class Service:
                 self.gpu_mode = mode
                 self.gpu_reboot = True
                 self.errors.pop("gpu", None)
+                self.apply_options()
         finally:
             self.gpu_busy = False
             self.gpu_lock.release()

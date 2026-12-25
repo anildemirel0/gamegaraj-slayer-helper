@@ -5,7 +5,9 @@ import os
 import subprocess
 
 RAPL = "/sys/class/powercap/intel-rapl:0"
-PROFILES = {"silent": "power-saver", "balanced": "balanced", "turbo": "performance"}
+NO_TURBO = "/sys/devices/system/cpu/intel_pstate/no_turbo"
+ASPM = "/sys/module/pcie_aspm/parameters/policy"
+NV_SERVICE = "nvidia-persistenced.service"
 NVIDIA_PCI_VENDOR = "0x10de"
 
 
@@ -40,8 +42,45 @@ def power_profile():
     return run(["powerprofilesctl", "get"])
 
 
-def set_power_profile(mode):
-    run(["powerprofilesctl", "set", PROFILES[mode]])
+def set_power_profile(profile):
+    run(["powerprofilesctl", "set", profile])
+
+
+def write(path, value):
+    with open(path, "w", encoding="ascii") as f:
+        f.write(value)
+
+
+def set_boost(enabled):
+    value = "0" if enabled else "1"
+    if read_text(NO_TURBO) != value:
+        write(NO_TURBO, value)
+
+
+def set_aspm(policy):
+    write(ASPM, policy)
+
+
+def set_net_wakeup(paths, enabled):
+    """Verilen ağ aygıtlarının (None: hepsi) uyandırma iznini değiştirir."""
+    if paths is None:
+        paths = glob.glob("/sys/class/net/*/device/power/wakeup")
+    changed = []
+    value = "enabled" if enabled else "disabled"
+    for path in paths:
+        if read_text(path) not in (None, value):
+            write(path, value)
+            changed.append(path)
+    return changed
+
+
+def set_nvidia_service(running):
+    run(["systemctl", "start" if running else "stop", NV_SERVICE])
+
+
+def energy():
+    """İşlemci paketinin toplam enerji sayacı (mikrojul)."""
+    return read_int(f"{RAPL}/energy_uj")
 
 
 def get_power_limits():
@@ -52,8 +91,7 @@ def get_power_limits():
 
 def set_power_limits(limits):
     for i, value in enumerate(limits):
-        with open(f"{RAPL}/constraint_{i}_power_limit_uw", "w", encoding="ascii") as f:
-            f.write(str(value))
+        write(f"{RAPL}/constraint_{i}_power_limit_uw", str(value))
 
 
 def on_ac():
@@ -84,6 +122,13 @@ def cpu_temp():
             value = read_int(os.path.join(os.path.dirname(path), "temp1_input"))
             return None if value is None else value // 1000
     return None
+
+
+def set_gpu_runtime(auto):
+    """auto: dGPU boştayken kapanabilir; değilse hep açık kalır."""
+    for path in glob.glob("/sys/bus/pci/devices/*/vendor"):
+        if read_text(path) == NVIDIA_PCI_VENDOR:
+            write(os.path.join(os.path.dirname(path), "power/control"), "auto" if auto else "on")
 
 
 def nvidia():

@@ -79,6 +79,16 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             config.boolean(0, "bayrak")
 
+    def test_first_version_file_still_loads(self):
+        cfg = config.defaults()
+        old = {k: cfg[k] for k in ("mode", "auto_mode", "keyboard")}
+        old["charge_limit"] = 80
+        old["modes"] = {
+            name: {k: item[k] for k in ("fan_enabled", "curve", "power_enabled", "pl1", "pl2")}
+            for name, item in cfg["modes"].items()}
+        merged = config._merge(old)
+        self.assertEqual(merged, {**cfg, "charge_limit": 80})
+
     def test_out_of_range_values(self):
         with self.assertRaises(ValueError):
             config.charge_limit(39)
@@ -97,7 +107,7 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             config.power(80, 60)
         with self.assertRaises(ValueError):
-            config.mode_name("extreme")
+            config.mode_name("extreme", config.defaults())
 
         cfg = config.defaults()
         cfg["charge_limit"] = 30

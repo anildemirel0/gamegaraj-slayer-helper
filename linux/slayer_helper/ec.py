@@ -20,6 +20,8 @@ KBD_BRIGHTNESS_SHIFT = 5
 KBD_APPLY = 1 << 4
 KBD_POWER_OFF = 1 << 1
 KBD_MAX_INTENSITY = 50
+FN_LOCK = 0x074E
+FN_LOCK_STATUS = 1 << 4
 CHARGE_CTRL = 0x07B9
 CHARGE_GATE = 0x07C3
 CHARGE_GATE_OPEN = 4
@@ -107,6 +109,25 @@ class EC:
             status |= brightness << KBD_BRIGHTNESS_SHIFT
             status |= KBD_APPLY if brightness else KBD_POWER_OFF
             self.write(KBD_STATUS, status)
+
+    def keyboard_off(self):
+        """Işığı kapatır, geri açmak için önceki durumu döndürür."""
+        with self._lock:
+            status = self.read(KBD_STATUS)
+            off = status & ~(KBD_BRIGHTNESS_MASK | KBD_APPLY) & 0xFF
+            self.write(KBD_STATUS, off | KBD_POWER_OFF)
+        return status
+
+    def keyboard_restore(self, status):
+        self.write(KBD_STATUS, status if status & KBD_POWER_OFF else status | KBD_APPLY)
+
+    def fn_lock(self):
+        return bool(self.read(FN_LOCK) & FN_LOCK_STATUS)
+
+    def set_fn_lock(self, enabled):
+        with self._lock:
+            value = self.read(FN_LOCK) & ~FN_LOCK_STATUS & 0xFF
+            self.write(FN_LOCK, value | (FN_LOCK_STATUS if enabled else 0))
 
     # --- şarj sınırı ---
 

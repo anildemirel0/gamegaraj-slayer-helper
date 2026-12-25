@@ -1,0 +1,186 @@
+"""Kullanıcı oturumuna ait ayarlar ve Fn+F5 eylemleri (root gerekmez)."""
+
+import json
+import os
+import subprocess
+
+from gi.repository import Gio, GLib
+
+PATH = os.path.join(GLib.get_user_config_dir(), "slayer-helper", "settings.json")
+DEFAULTS = {
+    "topmost": False,
+    "auto_screen": False,      # pilde en düşük, prizde en yüksek yenileme hızı
+    "kbd_timeout_ac": 0,       # sn; 0 = kapanmaz
+    "kbd_timeout_battery": 60,
+    "overlay": False,
+    "fnf5": "touchpad",
+    "fnf5_command": "",
+}
+
+# Orijinaldeki listeden bu bilgisayarda karşılığı olan eylemler
+ACTIONS = {
+    "touchpad": "Touchpad'i Aç/Kapat",
+    "volume_down": "Ses Azalt",
+    "volume_up": "Ses Arttır",
+    "mute": "Sesi Kapat",
+    "micmute": "Mikrofonu Sustur",
+    "backlight_down": "Klavye Işığını Azalt",
+    "backlight_up": "Klavye Işığını Arttır",
+    "aura": "Klavye Rengini Değiştir",
+    "performance": "Performans Modu",
+    "screenshot": "Ekran Görüntüsü",
+    "play": "Oynat / Duraklat",
+    "screen": "Ekranı Kapat",
+    "lock": "Ekranı Kilitle",
+    "brightness_down": "Ekran Parlaklığını Azalt",
+    "brightness_up": "Ekran Parlaklığını Arttır",
+    "fnlock": "FN-Lock'u Aç/Kapat",
+    "ghelper": "G-Helper'ı Aç",
+    "overlay": "Yer Paylaşımı",
+    "custom": "Özel",
+}
+AURA_COLORS = ([255, 255, 255], [255, 0, 0], [255, 128, 0], [255, 255, 0],
+               [0, 255, 0], [0, 255, 255], [0, 0, 255], [255, 0, 255])
+
+_KEYS = "org.cinnamon.desktop.keybindings"
+_MEDIA = _KEYS + ".media-keys"
+_CUSTOM = _KEYS + ".custom-keybinding"
+_CUSTOM_ID = "slayer-fnf5"
+_CUSTOM_PATH = f"/org/cinnamon/desktop/keybindings/custom-keybindings/{_CUSTOM_ID}/"
+_KEY = "XF86TouchpadToggle"
+_POWER = "org.cinnamon.settings-daemon.plugins.power"
+_LID = "lid-close-suspend-with-external-monitor"
+
+
+def load():
+    prefs = dict(DEFAULTS)
+    try:
+        with open(PATH, encoding="utf-8") as f:
+            raw = json.load(f)
+    except (OSError, ValueError):
+        return prefs
+    if isinstance(raw, dict):
+        for key, default in DEFAULTS.items():
+            if type(raw.get(key)) is type(default):
+                prefs[key] = raw[key]
+    if prefs["fnf5"] not in ACTIONS:
+        prefs["fnf5"] = "touchpad"
+    return prefs
+
+
+def save(prefs):
+    os.makedirs(os.path.dirname(PATH), exist_ok=True)
+    tmp = PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(prefs, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, PATH)
+
+
+def _settings(schema, path=None):
+    source = Gio.SettingsSchemaSource.get_default()
+    if source is None or source.lookup(schema, True) is None:
+        return None
+    return Gio.Settings.new_with_path(schema, path) if path else Gio.Settings.new(schema)
+
+
+def bind_key(action):
+    """Fn+F5'i masaüstüne bağlar. touchpad: Cinnamon'un kendi işlevi."""
+    media, keys = _settings(_MEDIA), _settings(_KEYS)
+    if media is None or keys is None:
+        raise RuntimeError("Tuş ataması yalnızca Cinnamon masaüstünde çalışır")
+    toggle = [k for k in media.get_strv("touchpad-toggle") if k != _KEY]
+    custom = [k for k in keys.get_strv("custom-list") if k != _CUSTOM_ID]
+    if action == "touchpad":
+        media.set_strv("touchpad-toggle", [_KEY] + toggle)
+        if len(custom) != len(keys.get_strv("custom-list")):
+            keys.set_strv("custom-list", custom)
+            _settings(_CUSTOM, _CUSTOM_PATH).set_strv("binding", [])
+    else:
+        media.set_strv("touchpad-toggle", toggle)
+        item = _settings(_CUSTOM, _CUSTOM_PATH)
+        item.set_string("name", "Slayer Helper Fn+F5")
+        item.set_string("command", "slayer-helper --key")
+        item.set_strv("binding", [_KEY])
+        keys.set_strv("custom-list", custom + [_CUSTOM_ID])
+    Gio.Settings.sync()
+
+
+def clamshell():
+    """True: harici ekran bağlıyken kapak kapanınca uyumaz. None: desteklenmiyor."""
+    power = _settings(_POWER)
+    return None if power is None else not power.get_boolean(_LID)
+
+
+def set_clamshell(enabled):
+    _settings(_POWER).set_boolean(_LID, not enabled)
+    Gio.Settings.sync()
+
+
+def idle_seconds():
+    """Klavye/fare kullanılmayan süre; okunamazsa None."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        reply = bus.call_sync(
+            "org.cinnamon.Muffin.IdleMonitor", "/org/cinnamon/Muffin/IdleMonitor/Core",
+            "org.cinnamon.Muffin.IdleMonitor", "GetIdletime", None, None,
+            Gio.DBusCallFlags.NONE, 500, None)
+    except GLib.Error:
+        return None
+    return reply.unpack()[0] / 1000
+
+
+def _player(command):
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    names = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                          "ListNames", None, None, Gio.DBusCallFlags.NONE, 1000, None).unpack()[0]
+    for name in names:
+        if name.startswith("org.mpris.MediaPlayer2."):
+            bus.call_sync(name, "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player",
+                          command, None, None, Gio.DBusCallFlags.NONE, 1000, None)
+            return
+
+
+def _brightness(method):
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    bus.call_sync("org.cinnamon.SettingsDaemon.Power", "/org/cinnamon/SettingsDaemon/Power",
+                  "org.cinnamon.SettingsDaemon.Power.Screen", method, None, None,
+                  Gio.DBusCallFlags.NONE, 1000, None)
+
+
+COMMANDS = {
+    "volume_down": ["pactl", "set-sink-volume", "@DEFAULT_SINK@", "-5%"],
+    "volume_up": ["pactl", "set-sink-volume", "@DEFAULT_SINK@", "+5%"],
+    "mute": ["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"],
+    "micmute": ["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "toggle"],
+    "screenshot": ["gnome-screenshot", "--interactive"],
+    "screen": ["xset", "dpms", "force", "off"],
+    "lock": ["cinnamon-screensaver-command", "--lock"],
+}
+
+
+def run_action(action, command=""):
+    """Eylemi çalıştırır. ghelper ve overlay arayüzde işlenir (__main__)."""
+    from . import client
+    if action in COMMANDS:
+        subprocess.Popen(COMMANDS[action], start_new_session=True)
+    elif action == "custom":
+        if command.strip():
+            subprocess.Popen(command, shell=True, start_new_session=True)
+    elif action == "play":
+        _player("PlayPause")
+    elif action in ("brightness_down", "brightness_up"):
+        _brightness("StepDown" if action.endswith("down") else "StepUp")
+    elif action == "performance":
+        client.request("cycle_mode")
+    elif action == "fnlock":
+        state = client.request("status")["fn_lock"]
+        client.request("set_fn_lock", enabled=not state)
+    elif action in ("backlight_down", "backlight_up", "aura"):
+        kbd = client.request("status")["config"]["keyboard"]
+        color, level = kbd["color"], kbd["brightness"]
+        if action == "aura":
+            i = AURA_COLORS.index(color) if color in AURA_COLORS else -1
+            color = AURA_COLORS[(i + 1) % len(AURA_COLORS)]
+        else:
+            level = min(4, max(0, level + (1 if action.endswith("up") else -1)))
+        client.request("set_keyboard", color=color, brightness=level)

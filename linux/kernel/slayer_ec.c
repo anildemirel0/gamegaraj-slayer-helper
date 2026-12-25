@@ -35,6 +35,8 @@
 
 #define EC_CHARGE_STORED	0x087f
 
+#define EC_FN_LOCK		0x074e
+#define EC_FN_LOCK_STATUS	BIT(4)
 #define EC_PWM_1		0x1804
 #define EC_PWM_2		0x1809
 #define EC_FAN_MODE		0x0751
@@ -70,6 +72,7 @@ static bool ec_readable(u16 addr)
 static bool ec_writable(u16 addr, u8 val)
 {
 	switch (addr) {
+	case EC_FN_LOCK:		/* only the lock bit is used */
 	case 0x0767:			/* trigger: RGB apply */
 	case 0x078c:			/* keyboard status / brightness */
 		return true;
@@ -298,6 +301,8 @@ static ssize_t ec_fop_write(struct file *file, const char __user *buf, size_t co
 		return -ERESTARTSYS;
 	if (pos == EC_PWM_1)
 		ret = ec_set_fan(val);
+	else if (pos == EC_FN_LOCK)
+		ret = ec_update_bits(EC_FN_LOCK, EC_FN_LOCK_STATUS, val & EC_FN_LOCK_STATUS);
 	else
 		ret = ec_write_reg(pos, val);
 	mutex_unlock(&ec_lock);

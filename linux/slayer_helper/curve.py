@@ -43,15 +43,17 @@ def interpolate(points, temp):
 class CurveRunner:
     """Histerezisli eğri değerlendirme: küçük sıcaklık oynamalarında fan sabit kalır."""
 
-    def __init__(self, points, hysteresis=3):
+    def __init__(self, points, up=3, down=3):
         self.points = points
-        self.hysteresis = hysteresis
+        self.up = up
+        self.down = down
         self._held = None
 
     def duty(self, temp):
         if temp >= CRITICAL_TEMP:
             self._held = temp
             return 100
-        if self._held is None or abs(temp - self._held) >= self.hysteresis:
+        if (self._held is None or temp - self._held >= self.up
+                or self._held - temp >= self.down):
             self._held = temp
         return interpolate(self.points, self._held)

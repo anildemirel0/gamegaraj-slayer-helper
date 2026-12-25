@@ -92,7 +92,7 @@ class CurveTest(unittest.TestCase):
 
     def test_runner_hysteresis(self):
         pts = [[40, 0], [50, 20], [60, 40], [70, 60], [80, 80], [85, 85], [90, 90], [94, 95]]
-        runner = curve.CurveRunner(pts, hysteresis=3)
+        runner = curve.CurveRunner(pts, up=3, down=3)
         self.assertEqual(runner.duty(60), 40)
         # Histerezis eşiği (3 C) altındaki değişimler sabit kalır
         self.assertEqual(runner.duty(62), 40)
@@ -105,7 +105,7 @@ class CurveTest(unittest.TestCase):
 
     def test_runner_critical_temp_forces_100(self):
         pts = [[40, 0], [50, 5], [60, 10], [70, 15], [80, 20], [85, 25], [90, 30], [94, 40]]
-        runner = curve.CurveRunner(pts, hysteresis=5)
+        runner = curve.CurveRunner(pts, up=5, down=5)
         self.assertEqual(runner.duty(94), 40)
         # 95 C'de histerezis 5 olsa bile doğrudan %100
         self.assertEqual(runner.duty(95), 100)

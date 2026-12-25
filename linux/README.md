@@ -22,10 +22,17 @@ Kaldırmak için: `sudo ./uninstall.sh`
 | CPU güç sınırı (PL1/PL2) | Intel RAPL |
 | Şarj sınırı, klavye rengi ve parlaklığı | `slayer_ec` modülü (EC) |
 | Eco / Standart / Ultimate ekran kartı | `prime-select`, yeniden başlatma gerekir |
+| dGPU boşta uyusun (İyileştirilmiş) / hep açık (Standart) | PCI runtime PM |
+| GPU frekans ayarı | NVML |
+| CPU Artışı | `intel_pstate/no_turbo` |
+| FN-Lock, klavye ışığı zaman aşımı | `slayer_ec` modülü (EC) |
 | Ekran yenileme hızı | `xrandr` |
-| Fn+F5 touchpad | udev hwdb |
+| Fn+F5 (touchpad ya da seçilen eylem) | udev hwdb + Cinnamon kısayolu |
+| Yer paylaşımı | GTK penceresi; FPS göstermez |
 
 Komut satırı: `slayer-helper --mode turbo`, `slayer-helper --cycle-mode`, `slayer-helper --status`. Mod değiştirme tuşu için Klavye > Kısayollar bölümüne `slayer-helper --cycle-mode` ekle.
+
+Windows'a özgü olduğu için taşınmayanlar: Hazırda Bekleme süresi (bu sistemde takas alanı yok), Eko'ya geçerken uygulama kapatma (geçiş zaten yeniden başlatma ister), GameGaraj servisini durdurma.
 
 Anime Matrix, Aura, ASUS fare/klavye, Ally ve Ryzen bölümleri bu bilgisayarda bulunmayan donanımlar için olduğundan taşınmadı.
 
@@ -39,7 +46,8 @@ Anime Matrix, Aura, ASUS fare/klavye, Ally ve Ryzen bölümleri bu bilgisayarda 
 
 - `kernel/`: `/dev/slayer_ec` çekirdek modülü (DKMS)
 - `slayer_helper/daemon.py`: root servis, Unix soketi üzerinden JSON
-- `slayer_helper/gui.py`: GTK arayüzü (kullanıcı yetkisiyle)
+- `slayer_helper/gui.py`, `fans.py`, `extra.py`: ana pencere, Fanlar ve Güç, Ek Ayarlar
+- `slayer_helper/widgets.py`: orijinal G-Helper görünümü (renk, düğme, kaydırıcı)
 - `tests/`: `python3 -m unittest discover -s tests`
 
 Günlük: `journalctl -u slayer-helper`
