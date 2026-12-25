@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 
 from gi.repository import Gio, GLib
@@ -10,6 +11,7 @@ PATH = os.path.join(GLib.get_user_config_dir(), "slayer-helper", "settings.json"
 DEFAULTS = {
     "topmost": False,
     "auto_screen": False,      # pilde en düşük, prizde en yüksek yenileme hızı
+    "screen_rate": "",         # elle seçilen hız: "low" / "high"
     "kbd_timeout_ac": 0,       # sn; 0 = kapanmaz
     "kbd_timeout_battery": 60,
     "overlay": False,
@@ -66,6 +68,8 @@ def load():
                 prefs[key] = raw[key]
     if prefs["fnf5"] not in ACTIONS:
         prefs["fnf5"] = "touchpad"
+    if prefs["screen_rate"] not in ("", "low", "high"):
+        prefs["screen_rate"] = ""
     return prefs
 
 
@@ -148,13 +152,27 @@ def _brightness(method):
                   Gio.DBusCallFlags.NONE, 1000, None)
 
 
+def notify(text):
+    if not shutil.which("notify-send"):
+        return
+    try:
+        subprocess.run(
+            ["notify-send", "-a", "Slayer Helper", "-i", "slayer-helper",
+             "Slayer Helper", text],
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 COMMANDS = {
     "volume_down": ["pactl", "set-sink-volume", "@DEFAULT_SINK@", "-5%"],
     "volume_up": ["pactl", "set-sink-volume", "@DEFAULT_SINK@", "+5%"],
     "mute": ["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"],
     "micmute": ["pactl", "set-source-mute", "@DEFAULT_SOURCE@", "toggle"],
     "screenshot": ["gnome-screenshot", "--interactive"],
-    "screen": ["xset", "dpms", "force", "off"],
+    "screen": ["sh", "-c", "sleep 0.5 && exec xset dpms force off"],
     "lock": ["cinnamon-screensaver-command", "--lock"],
 }
 
@@ -162,7 +180,21 @@ COMMANDS = {
 def run_action(action, command=""):
     """Eylemi çalıştırır. ghelper ve overlay arayüzde işlenir (__main__)."""
     from . import client
-    if action in COMMANDS:
+    if action == "micmute":
+        subprocess.run(COMMANDS["micmute"], check=False, timeout=5)
+        try:
+            out = subprocess.run(
+                ["pactl", "get-source-mute", "@DEFAULT_SOURCE@"],
+                capture_output=True, text=True, timeout=5,
+                env={**os.environ, "LC_ALL": "C"},
+            ).stdout.lower()
+        except (OSError, subprocess.TimeoutExpired):
+            out = ""
+        if "yes" in out:
+            notify("Mikrofon kapalı")
+        elif "no" in out:
+            notify("Mikrofon açık")
+    elif action in COMMANDS:
         subprocess.Popen(COMMANDS[action], start_new_session=True)
     elif action == "custom":
         if command.strip():
@@ -172,10 +204,13 @@ def run_action(action, command=""):
     elif action in ("brightness_down", "brightness_up"):
         _brightness("StepDown" if action.endswith("down") else "StepUp")
     elif action == "performance":
-        client.request("cycle_mode")
+        data = client.request("cycle_mode")
+        cfg = data["config"]
+        notify(cfg["modes"][cfg["mode"]]["name"])
     elif action == "fnlock":
-        state = client.request("status")["fn_lock"]
-        client.request("set_fn_lock", enabled=not state)
+        new_state = not client.request("status")["fn_lock"]
+        client.request("set_fn_lock", enabled=new_state)
+        notify("FN-Lock açık" if new_state else "FN-Lock kapalı")
     elif action in ("backlight_down", "backlight_up", "aura"):
         kbd = client.request("status")["config"]["keyboard"]
         color, level = kbd["color"], kbd["brightness"]

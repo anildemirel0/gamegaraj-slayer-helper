@@ -34,9 +34,10 @@ class FanCurveChart(Gtk.DrawingArea):
     LEFT, RIGHT, TOP, BOTTOM = 38, 12, 24, 24
     TEMP_MIN_X, TEMP_MAX_X = 20, 100
 
-    def __init__(self, on_commit):
+    def __init__(self, on_commit, on_drag_start=None):
         super().__init__()
         self._on_commit = on_commit
+        self._on_drag_start = on_drag_start
         self._points = copy.deepcopy(curve.DEFAULT_CURVES["balanced"])
         self._enabled = False
         self._current_temp = None
@@ -56,6 +57,16 @@ class FanCurveChart(Gtk.DrawingArea):
         self.connect("motion-notify-event", self._on_motion)
         self.connect("button-release-event", self._on_release)
         self.connect("leave-notify-event", self._on_leave)
+        self.connect("unmap", self._cancel_drag)
+        self.connect("state-flags-changed", self._on_state_changed)
+
+    def _cancel_drag(self, *_):
+        self._dragging = None
+        self._changed = False
+
+    def _on_state_changed(self, *_):
+        if not self.is_sensitive():
+            self._cancel_drag()
 
     @property
     def dragging(self):
@@ -137,6 +148,8 @@ class FanCurveChart(Gtk.DrawingArea):
             return False
         self._dragging = idx
         self._changed = False
+        if self._on_drag_start:
+            self._on_drag_start()
         self.queue_draw()
         return True
 
@@ -277,11 +290,14 @@ class FansWindow(Gtk.Window):
         self._log_timer = None
         self._log_ticks = 0
         self._last_logged_mode = None
+        self._drag_modes = {}
+        self._chart_drag_mode = None
 
         self.set_transient_for(app.window)
         self.set_resizable(False)
         self.get_style_context().add_class("gh-window")
         self.connect("delete-event", self._on_delete)
+        self.connect("unmap", self._on_unmap)
         self.connect("destroy", self._on_destroy)
 
         root = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -304,6 +320,31 @@ class FansWindow(Gtk.Window):
     def _on_delete(self, *_):
         self.hide()
         return True
+
+    def _on_unmap(self, *_):
+        self._drag_modes.clear()
+        self._chart_drag_mode = None
+
+    def _on_drag_start(self, slider):
+        self._drag_modes[slider] = self._mode
+
+    def _on_slider_state(self, slider, *_):
+        if not slider.is_sensitive():
+            self._drag_modes.pop(slider, None)
+
+    def _on_slider_commit(self, slider, value, on_commit):
+        drag_mode = self._drag_modes.pop(slider, None)
+        if drag_mode is not None and drag_mode != self._mode:
+            self.update(self._app.status)
+            return
+        on_commit(value)
+
+    def _on_chart_drag_start(self):
+        self._chart_drag_mode = self._mode
+
+    def _on_chart_state(self, chart, *_):
+        if not chart.is_sensitive():
+            self._chart_drag_mode = None
 
     def _on_destroy(self, *_):
         if self._log_timer is not None:
@@ -408,7 +449,9 @@ class FansWindow(Gtk.Window):
         row.pack_end(val_label, False, False, 0)
         slider = widgets.Slider(low, high, step)
         slider.connect("changed", lambda _s, v: on_changed(v))
-        slider.connect("committed", lambda _s, v: on_commit(v))
+        slider.connect("drag-started", self._on_drag_start)
+        slider.connect("state-flags-changed", self._on_slider_state)
+        slider.connect("committed", lambda s, v: self._on_slider_commit(s, v, on_commit))
         parent.pack_start(row, False, False, 0)
         parent.pack_start(slider, False, False, 0)
         return val_label, slider
@@ -423,6 +466,9 @@ class FansWindow(Gtk.Window):
 
         mode_tools = Gtk.Box(spacing=4)
         self._mode_combo = widgets.combo([], self._on_mode_changed)
+        for cell in self._mode_combo.get_cells():
+            cell.set_property("ellipsize", Pango.EllipsizeMode.END)
+            cell.set_property("max-width-chars", 12)
         self._btn_add = widgets.RButton("+", secondary=True, height=28)
         self._btn_rename = widgets.RButton("✎", secondary=True, height=28)
         self._btn_remove = widgets.RButton("−", secondary=True, height=28)
@@ -441,10 +487,11 @@ class FansWindow(Gtk.Window):
 
         hdr, self._fan_title = widgets.header("fan", "Fan Eğrileri: Dengeli", mode_tools)
         self._fan_title.set_ellipsize(Pango.EllipsizeMode.END)
-        self._fan_title.set_max_width_chars(20)
+        self._fan_title.set_max_width_chars(18)
         box.pack_start(hdr, False, False, 0)
 
-        self._chart = FanCurveChart(self._on_curve_commit)
+        self._chart = FanCurveChart(self._on_curve_commit, self._on_chart_drag_start)
+        self._chart.connect("state-flags-changed", self._on_chart_state)
         box.pack_start(self._chart, False, False, 0)
 
         self._hyst_up, self._hyst_up_val = self._add_hyst(box, "Histerezis Artış")
@@ -468,11 +515,11 @@ class FansWindow(Gtk.Window):
         box.pack_start(preset_row, False, False, 0)
 
         footer = Gtk.Box(spacing=8)
-        reset_btn = widgets.RButton("Fabrika Ayarları", secondary=True, height=32)
-        reset_btn.connect("clicked", lambda *_: self._on_reset())
+        self._btn_reset = widgets.RButton("Fabrika Ayarları", secondary=True, height=32)
+        self._btn_reset.connect("clicked", lambda *_: self._on_reset())
         self._fan_check = Gtk.CheckButton(label="Fan Eğrisini Uygula")
         self._fan_check.connect("toggled", lambda *_: self._send_fan())
-        footer.pack_start(reset_btn, False, False, 0)
+        footer.pack_start(self._btn_reset, False, False, 0)
         footer.pack_end(self._fan_check, False, False, 0)
         box.pack_start(footer, False, False, 0)
         return box
@@ -485,7 +532,12 @@ class FansWindow(Gtk.Window):
         val_lbl.set_size_request(82, -1)
         slider = widgets.Slider(1, config.HYST_MAX, 1)
         slider.connect("changed", lambda _s, v: val_lbl.set_text(HYST_LABELS[v - 1]))
-        slider.connect("committed", lambda *_: self._send_fan())
+        slider.connect("drag-started", self._on_drag_start)
+        slider.connect("state-flags-changed", self._on_slider_state)
+        slider.connect(
+            "committed",
+            lambda s, v: self._on_slider_commit(s, v, lambda _v: self._send_fan()),
+        )
         row.pack_start(lbl, False, False, 0)
         row.pack_start(slider, True, True, 0)
         row.pack_end(val_lbl, False, False, 0)
@@ -549,6 +601,10 @@ class FansWindow(Gtk.Window):
         )
 
     def _on_curve_commit(self, points):
+        drag_mode, self._chart_drag_mode = self._chart_drag_mode, None
+        if drag_mode is not None and drag_mode != self._mode:
+            self.update(self._app.status)
+            return
         self._send_fan(points=points)
 
     def _apply_preset(self, name, points):
@@ -564,18 +620,48 @@ class FansWindow(Gtk.Window):
         status = self._app.status
         if not status:
             return
-        base = status["config"]["modes"][self._mode]["base"]
-        pts = copy.deepcopy(curve.DEFAULT_CURVES[base])
-        self._updating = True
-        try:
-            self._fan_check.set_active(False)
-            self._hyst_up.set_value(3)
-            self._hyst_up_val.set_text(HYST_LABELS[2])
-            self._hyst_down.set_value(3)
-            self._hyst_down_val.set_text(HYST_LABELS[2])
-        finally:
-            self._updating = False
-        self._send_fan(points=pts, enabled=False, hyst_up=3, hyst_down=3)
+        mode = self._mode
+        base = status["config"]["modes"][mode]["base"]
+        if not self._app.confirm(
+            self,
+            "Fabrika Ayarları",
+            "Bu modun fan, güç ve GPU ayarları varsayılana dönecek.",
+            "Sıfırla",
+        ):
+            return
+        defaults = config.mode_defaults(base)
+        if mode == self._mode:
+            self._updating = True
+            try:
+                self._fan_check.set_active(defaults["fan_enabled"])
+                self._hyst_up.set_value(defaults["hyst_up"])
+                self._hyst_up_val.set_text(HYST_LABELS[defaults["hyst_up"] - 1])
+                self._hyst_down.set_value(defaults["hyst_down"])
+                self._hyst_down_val.set_text(HYST_LABELS[defaults["hyst_down"] - 1])
+                self._chart.set_curve(defaults["curve"], defaults["fan_enabled"])
+                self._sync_presets(defaults["curve"])
+            finally:
+                self._updating = False
+        self._app.send(
+            "fan", "set_fan", mode=mode, enabled=defaults["fan_enabled"],
+            curve=copy.deepcopy(defaults["curve"]),
+            hyst_up=defaults["hyst_up"], hyst_down=defaults["hyst_down"],
+        )
+        self._app.send(
+            "cpu", "set_cpu", mode=mode,
+            boost=defaults["boost"], profile=defaults["profile"],
+        )
+        self._app.send(
+            "power", "set_power", mode=mode,
+            enabled=defaults["power_enabled"],
+            pl1=defaults["pl1"], pl2=defaults["pl2"],
+        )
+        gpu = defaults["gpu"]
+        self._app.send(
+            "gpu_tuning", "set_gpu_tuning", mode=mode,
+            enabled=gpu["enabled"], core=gpu["core"],
+            memory=gpu["memory"], clock=gpu["clock"],
+        )
 
     def _on_mode_changed(self, mode_id):
         if self._updating or not mode_id or mode_id == self._mode:
@@ -607,20 +693,22 @@ class FansWindow(Gtk.Window):
 
     def _on_rename_mode(self):
         status = self._app.status
-        if not status or not self._mode.startswith("custom"):
+        mode = self._mode
+        if not status or not mode.startswith("custom"):
             return
-        current = status["config"]["modes"][self._mode]["name"]
+        current = status["config"]["modes"][mode]["name"]
         name = self._prompt_name("Modu Yeniden Adlandır", current)
         if name and name != current:
-            self._app.send("mode", "rename_mode", mode=self._mode, name=name)
+            self._app.send("mode", "rename_mode", mode=mode, name=name)
 
     def _on_remove_mode(self):
         status = self._app.status
-        if not status or not self._mode.startswith("custom"):
+        mode = self._mode
+        if not status or not mode.startswith("custom"):
             return
-        current = status["config"]["modes"][self._mode]["name"]
+        current = status["config"]["modes"][mode]["name"]
         if self._app.confirm(self, "Modu Sil", f'"{current}" modu silinsin mi?', "Sil"):
-            self._app.send("mode", "remove_mode", mode=self._mode)
+            self._app.send("mode", "remove_mode", mode=mode)
 
     # --- termal kayıt ---
 
@@ -635,9 +723,10 @@ class FansWindow(Gtk.Window):
             if not self._log.start():
                 self._app.show_error("Termal kayıt başlatılamadı")
                 return
+            status = self._app.status
             self._log_ticks = 0
-            self._last_logged_mode = self._mode
-            self._log.sample(self._app.status)
+            self._last_logged_mode = status["config"]["mode"] if status else None
+            self._log.sample(status)
             self._log_timer = GLib.timeout_add(1000, self._on_log_tick)
         self._update_record_button()
         if self._report and self._report.get_visible():
@@ -647,9 +736,16 @@ class FansWindow(Gtk.Window):
         if not self._log.recording:
             self._log_timer = None
             return False
+        status = self._app.status
+        if status:
+            cfg = status["config"]
+            mode_id = cfg["mode"]
+            if self._last_logged_mode != mode_id:
+                self._last_logged_mode = mode_id
+                self._log.event(status, f"Mod: {cfg['modes'][mode_id]['name']}")
         self._log_ticks += 1
         if self._log_ticks % 5 == 0:
-            self._log.sample(self._app.status)
+            self._log.sample(status)
         self._update_record_button()
         return True
 
@@ -674,12 +770,25 @@ class FansWindow(Gtk.Window):
         for btn, preset in self._preset_buttons:
             btn.set_active(points == preset)
 
+    def _set_controls_sensitive(self, enabled):
+        self._cpu_panel.set_sensitive(enabled)
+        self._gpu_panel.set_sensitive(enabled)
+        self._mode_combo.set_sensitive(enabled)
+        self._btn_add.set_sensitive(enabled)
+        self._btn_rename.set_sensitive(enabled)
+        self._btn_remove.set_sensitive(enabled)
+        self._chart.set_sensitive(enabled)
+        self._hyst_up.set_sensitive(enabled)
+        self._hyst_down.set_sensitive(enabled)
+        for btn, _ in self._preset_buttons:
+            btn.set_sensitive(enabled)
+        self._btn_reset.set_sensitive(enabled)
+        self._fan_check.set_sensitive(enabled)
+
     def update(self, status):
         self._update_record_button()
         if not status:
-            self._cpu_panel.set_sensitive(False)
-            self._gpu_panel.set_sensitive(False)
-            self._chart.set_sensitive(False)
+            self._set_controls_sensitive(False)
             return
 
         cfg = status["config"]
@@ -688,18 +797,13 @@ class FansWindow(Gtk.Window):
         item = modes[mode_id]
         self._mode = mode_id
 
-        if self._log.recording and self._last_logged_mode != mode_id:
-            self._last_logged_mode = mode_id
-            self._log.event(status, f"Mod: {item['name']}")
-
         sensors = status.get("sensors") or {}
         temps = [t for t in (sensors.get("cpu_temp"), sensors.get("gpu_temp")) if t is not None]
         self._chart.set_temp(max(temps) if temps else None)
 
         self._updating = True
         try:
-            self._cpu_panel.set_sensitive(True)
-            self._chart.set_sensitive(True)
+            self._set_controls_sensitive(True)
 
             self._fan_title.set_text(f"Fan Eğrileri: {item['name']}")
             mode_pairs = [(k, v["name"]) for k, v in modes.items()]
@@ -722,16 +826,14 @@ class FansWindow(Gtk.Window):
             self._power_box.set_sensitive(power_ok)
             if not self._app.is_locked("power"):
                 self._power_check.set_active(item["power_enabled"])
-                if not self._pl1.dragging:
+                if not (self._pl1.dragging or self._pl2.dragging):
                     self._pl1.set_value(item["pl1"])
                     self._pl1_val.set_text(f"{item['pl1']}W")
-                if not self._pl2.dragging:
                     self._pl2.set_value(item["pl2"])
                     self._pl2_val.set_text(f"{item['pl2']}W")
 
             gpu = status.get("gpu") or {}
             gpu_ok = bool(gpu.get("driver")) and gpu.get("mode") != "intel"
-            self._gpu_panel.set_sensitive(True)
             self._gpu_box.set_sensitive(gpu_ok)
             if not self._app.is_locked("gpu_tuning"):
                 tuning = item["gpu"]

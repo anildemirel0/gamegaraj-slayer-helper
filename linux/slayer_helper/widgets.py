@@ -50,16 +50,29 @@ CSS = """
 """
 
 
+_theme_provider = None
+
+
 def init_theme():
     """Sistem temasını (açık/koyu) izleyerek renkleri ve CSS'i yükler. Bir kez çağrılır."""
+    global _theme_provider
     settings = Gtk.Settings.get_default()
+    if _theme_provider is None:
+        _theme_provider = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), _theme_provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        settings.connect("notify::gtk-theme-name", _apply_theme)
+        settings.connect("notify::gtk-application-prefer-dark-theme", _apply_theme)
+    _apply_theme(settings)
+
+
+def _apply_theme(settings, _param=None):
     name = (settings.get_property("gtk-theme-name") or "").lower()
     dark = "dark" in name or settings.get_property("gtk-application-prefer-dark-theme")
     theme.update(DARK if dark else LIGHT)
-    provider = Gtk.CssProvider()
-    provider.load_from_data(CSS.format(turbo=TURBO, standard=STANDARD, **theme).encode())
-    Gtk.StyleContext.add_provider_for_screen(
-        Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    _theme_provider.load_from_data(CSS.format(turbo=TURBO, standard=STANDARD, **theme).encode())
+    for win in Gtk.Window.list_toplevels():
+        win.queue_draw()
 
 
 def rgb(color):
@@ -207,9 +220,14 @@ class RButton(Gtk.Button):
         PangoCairo.show_layout(cr, layout)
 
         if self._swatch:
+            sx, sy = w - 20, (h - 10) / 2
             cr.set_source_rgba(*rgb(self._swatch), alpha)
-            cr.rectangle(w - 20, (h - 10) / 2, 10, 10)
+            cr.rectangle(sx, sy, 10, 10)
             cr.fill()
+            cr.set_source_rgba(*rgb(theme["border"]), alpha)
+            cr.set_line_width(1)
+            cr.rectangle(sx - 0.5, sy - 0.5, 11, 11)
+            cr.stroke()
         if self.has_visible_focus():
             rounded(cr, 4, 4, w - 8, h - 8, 3)
             cr.set_source_rgba(*rgb(theme["fore"]), 0.5)
@@ -228,6 +246,7 @@ class Slider(Gtk.DrawingArea):
     __gsignals__ = {
         "changed": (GObject.SignalFlags.RUN_FIRST, None, (int,)),
         "committed": (GObject.SignalFlags.RUN_FIRST, None, (int,)),
+        "drag-started": (GObject.SignalFlags.RUN_FIRST, None, ()),
     }
 
     def __init__(self, minimum, maximum, step=1, color=STANDARD):
@@ -242,7 +261,16 @@ class Slider(Gtk.DrawingArea):
         self.connect("motion-notify-event", self._motion)
         self.connect("button-release-event", self._release)
         self.connect("key-press-event", self._key)
-        self.connect("state-flags-changed", lambda *_: self.queue_draw())
+        self.connect("unmap", self._cancel_drag)
+        self.connect("state-flags-changed", self._on_state_changed)
+
+    def _cancel_drag(self, *_):
+        self._drag = False
+
+    def _on_state_changed(self, *_):
+        if not self.is_sensitive():
+            self._drag = False
+        self.queue_draw()
 
     @property
     def dragging(self):
@@ -271,9 +299,10 @@ class Slider(Gtk.DrawingArea):
         return self._min + (x - 10) / max(1, width) * (self._max - self._min)
 
     def _press(self, _w, event):
-        if event.button == 1:
+        if event.button == 1 and self.is_sensitive():
             self.grab_focus()
             self._drag = True
+            self.emit("drag-started")
             self._user_set(self._from_x(event.x))
         return True
 

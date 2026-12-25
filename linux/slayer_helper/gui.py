@@ -10,12 +10,21 @@ import gi
 
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
-from gi.repository import Gdk, Gio, GLib, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
 try:
-    gi.require_version("AyatanaAppIndicator3", "0.1")
-    from gi.repository import AyatanaAppIndicator3 as AppIndicator
+    gi.require_version("XApp", "1.0")
+    from gi.repository import XApp
 except (ImportError, ValueError):
+    XApp = None
+
+if XApp is None:
+    try:
+        gi.require_version("AyatanaAppIndicator3", "0.1")
+        from gi.repository import AyatanaAppIndicator3 as AppIndicator
+    except (ImportError, ValueError):
+        AppIndicator = None
+else:
     AppIndicator = None
 
 from . import VERSION, client, config, desktop, display, widgets
@@ -89,6 +98,54 @@ def _fmt_hz(rate):
     return f"{int(round(rate))}Hz"
 
 
+def _format_tray_tooltip(status):
+    if status is None:
+        return "Slayer Helper"
+    cfg = status["config"]
+    mode_name = cfg["modes"][cfg["mode"]]["name"]
+    sensors = status.get("sensors") or {}
+    parts = [mode_name]
+
+    cpu_bits = []
+    if sensors.get("cpu_temp") is not None:
+        cpu_bits.append(f"{sensors['cpu_temp']}°C")
+    if sensors.get("cpu_watts") is not None:
+        cpu_bits.append(f"{sensors['cpu_watts']:.0f}W")
+    if cpu_bits:
+        parts.append(f"CPU {' '.join(cpu_bits)}")
+
+    if sensors.get("gpu_temp") is not None:
+        parts.append(f"GPU {sensors['gpu_temp']}°C")
+
+    fan1, fan2 = sensors.get("fan1"), sensors.get("fan2")
+    if fan1 is not None and fan2 is not None:
+        parts.append(f"Fan {fan1}/{fan2} RPM")
+    elif fan1 is not None:
+        parts.append(f"Fan {fan1} RPM")
+    elif fan2 is not None:
+        parts.append(f"Fan {fan2} RPM")
+
+    return " · ".join(parts)
+
+
+def _is_autostart_enabled():
+    try:
+        with open(AUTOSTART_PATH, encoding="utf-8") as f:
+            content = f.read()
+    except OSError:
+        return False
+    enabled = True
+    for line in content.splitlines():
+        key, sep, val = line.strip().partition("=")
+        if not sep:
+            continue
+        if key.strip() == "X-GNOME-Autostart-enabled" and val.strip().lower() == "false":
+            enabled = False
+        elif key.strip() == "Hidden" and val.strip().lower() == "true":
+            enabled = False
+    return enabled
+
+
 def _bind_hover(widget, on_enter, on_leave):
     widget.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
     widget.connect("enter-notify-event", lambda *_: on_enter() or False)
@@ -100,7 +157,7 @@ class SlayerApp(Gtk.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
         self._start_hidden = hidden
         self._pending_action = action
-        self._has_tray = AppIndicator is not None
+        self._has_tray = XApp is not None or AppIndicator is not None
 
         self.window = None
         self.status = None
@@ -110,9 +167,12 @@ class SlayerApp(Gtk.Application):
         self._extra_win = None
         self._overlay = None
 
+        self._xapp_icon = None
         self._indicator = None
+        self._tray_tooltip = None
         self._tray_modes_key = None
         self._tray_mode_items = {}
+        self._tray_gpu_items = {}
         self._tray_overlay_item = None
 
         self._req_pool = ThreadPoolExecutor(max_workers=1)
@@ -122,11 +182,13 @@ class SlayerApp(Gtk.Application):
 
         self._updating = False
         self._poll_source = None
+        self._poll_interval_ms = None
         self._poll_in_flight = False
         self._idle_source = None
         self._idle_interval = None
         self._idle_in_flight = False
         self._kbd_idle = False
+        self._kbd_idle_reset_sent = False
         self._debounce_sources = {}
         self._in_flight = {}
 
@@ -141,6 +203,7 @@ class SlayerApp(Gtk.Application):
 
         self._display_info = None
         self._last_ac = None
+        self._last_mode = None
         self._last_kbd_brightness = 2
 
     def do_startup(self):
@@ -182,12 +245,13 @@ class SlayerApp(Gtk.Application):
                 return
             if action == "toggle-overlay":
                 self._start_hidden = False
-                self.toggle_overlay()
-                self._schedule_poll(POLL_HIDDEN_MS)
+                if self._overlay is None or not self._overlay.get_visible():
+                    self.toggle_overlay()
+                self._sync_poll_interval()
                 return
         if self._start_hidden and self._has_tray:
             self._start_hidden = False
-            self._schedule_poll(POLL_HIDDEN_MS)
+            self._sync_poll_interval()
             return
         self._start_hidden = False
         self._show_window()
@@ -196,6 +260,7 @@ class SlayerApp(Gtk.Application):
         if self._poll_source is not None:
             GLib.source_remove(self._poll_source)
             self._poll_source = None
+            self._poll_interval_ms = None
         if self._idle_source is not None:
             GLib.source_remove(self._idle_source)
             self._idle_source = None
@@ -271,6 +336,7 @@ class SlayerApp(Gtk.Application):
             overlay.hide()
         self.set_pref("overlay", visible)
         self._update_overlay_ui(visible)
+        self._sync_poll_interval()
 
     def confirm(self, parent, title, text, ok_label):
         dialog = Gtk.MessageDialog(
@@ -299,6 +365,7 @@ class SlayerApp(Gtk.Application):
     def _toggle_fans(self):
         if self._fans_win is not None and self._fans_win.get_visible():
             self._fans_win.hide()
+            self._sync_poll_interval()
             return
         if self._fans_win is None:
             from .fans import FansWindow
@@ -307,10 +374,13 @@ class SlayerApp(Gtk.Application):
         self._fans_win.update(self.status)
         self._fans_win.show_all()
         widgets.place_left_of(self._fans_win, self.window)
+        self._sync_poll_interval()
 
     def _toggle_extra(self):
         if self._extra_win is not None and self._extra_win.get_visible():
+            self._extra_win._save_fnf5_command()
             self._extra_win.hide()
+            self._sync_poll_interval()
             return
         if self._extra_win is None:
             from .extra import ExtraWindow
@@ -319,6 +389,7 @@ class SlayerApp(Gtk.Application):
         self._extra_win.update(self.status)
         self._extra_win.show_all()
         widgets.place_left_of(self._extra_win, self.window)
+        self._sync_poll_interval()
 
     def _dock(self, side):
         widgets.on_resize(side, lambda: widgets.place_left_of(side, self.window))
@@ -333,9 +404,8 @@ class SlayerApp(Gtk.Application):
                 self._updating = prev
 
     def _action_toggle_window(self, _action, _param):
-        if self.window.get_visible():
-            self.window.hide()
-            self._schedule_poll(POLL_HIDDEN_MS)
+        if self.window.get_visible() and self.window.is_active():
+            self._hide_window()
         else:
             self._show_window()
 
@@ -375,6 +445,9 @@ class SlayerApp(Gtk.Application):
         self._error_box.set_no_show_all(True)
         self._error_box.connect("button-press-event", self._on_error_clicked)
         self._error_label = widgets.label("", "gh-error", wrap=True)
+        self._error_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self._error_label.set_max_width_chars(1)
+        self._error_label.set_hexpand(True)
         self._error_label.show()
         self._error_box.add(self._error_label)
         body.pack_start(self._error_box, False, False, 0)
@@ -385,8 +458,19 @@ class SlayerApp(Gtk.Application):
         body.pack_start(self._build_keyboard_section(), False, False, 0)
         body.pack_start(self._build_battery_section(), False, False, 0)
         body.pack_start(self._build_startup_section(), False, False, 0)
+        ver_box = Gtk.EventBox()
+        ver_box.set_visible_window(False)
+        ver_box.set_halign(Gtk.Align.START)
+        ver_box.connect("button-press-event", self._on_about_clicked)
+        ver_box.connect(
+            "realize",
+            lambda w: w.get_window() and w.get_window().set_cursor(
+                Gdk.Cursor.new_from_name(w.get_display(), "pointer")
+            ),
+        )
         self._version_label = widgets.label(f"Sürüm: {VERSION}", "gh-link")
-        body.pack_start(self._version_label, False, False, 0)
+        ver_box.add(self._version_label)
+        body.pack_start(ver_box, False, False, 0)
         body.pack_start(self._build_footer(), False, False, 0)
 
         scrolled.show_all()
@@ -396,6 +480,10 @@ class SlayerApp(Gtk.Application):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self._cpu_sensor_lbl = widgets.label("", xalign=1.0)
         head, self._perf_title = widgets.header("gauge", "Performans Modu", self._cpu_sensor_lbl)
+        self._perf_title.set_ellipsize(Pango.EllipsizeMode.END)
+        self._perf_title.set_max_width_chars(1)
+        self._perf_title.set_xalign(0)
+        head.set_child_packing(self._perf_title, True, True, 0, Gtk.PackType.START)
         box.pack_start(head, False, False, 0)
 
         row = Gtk.Box(spacing=6, homogeneous=True)
@@ -552,19 +640,41 @@ class SlayerApp(Gtk.Application):
     # --- tepsi ---
 
     def _build_tray(self):
-        indicator = AppIndicator.Indicator.new(
-            APP_ID, ICON_NAME, AppIndicator.IndicatorCategory.APPLICATION_STATUS
-        )
-        indicator.set_status(AppIndicator.IndicatorStatus.ACTIVE)
-        self._indicator = indicator
+        if XApp is not None:
+            icon = XApp.StatusIcon()
+            icon.set_name(APP_ID)
+            icon.set_icon_name(ICON_NAME)
+            icon.set_tooltip_text("Slayer Helper")
+            icon.set_visible(True)
+            icon.connect("activate", self._on_tray_activate)
+            self._xapp_icon = icon
+        elif AppIndicator is not None:
+            indicator = AppIndicator.Indicator.new(
+                APP_ID, ICON_NAME, AppIndicator.IndicatorCategory.APPLICATION_STATUS
+            )
+            indicator.set_status(AppIndicator.IndicatorStatus.ACTIVE)
+            self._indicator = indicator
         modes = [(m, label) for m, label in config.MODES.items()]
         self._rebuild_tray_menu(modes, None)
 
+    def _on_tray_activate(self, _icon, button, _time):
+        if button == 1:
+            self._action_toggle_window(None, None)
+
+    def _update_tray_tooltip(self, status):
+        if self._xapp_icon is None:
+            return
+        tip = _format_tray_tooltip(status)
+        if tip != self._tray_tooltip:
+            self._tray_tooltip = tip
+            self._xapp_icon.set_tooltip_text(tip)
+
     def _rebuild_tray_menu(self, modes, active_mode):
-        if self._indicator is None:
+        if self._xapp_icon is None and self._indicator is None:
             return
         self._tray_modes_key = tuple(modes)
         self._tray_mode_items = {}
+        self._tray_gpu_items = {}
 
         menu = Gtk.Menu()
         show_item = Gtk.MenuItem(label="Göster")
@@ -572,6 +682,7 @@ class SlayerApp(Gtk.Application):
         menu.append(show_item)
         menu.append(Gtk.SeparatorMenuItem())
 
+        has_status = self.status is not None
         first = None
         for mode_id, name in modes:
             if first is None:
@@ -580,9 +691,29 @@ class SlayerApp(Gtk.Application):
             else:
                 item = Gtk.RadioMenuItem.new_with_label_from_widget(first, name)
             item.set_active(mode_id == active_mode)
+            item.set_sensitive(has_status)
             item.connect("toggled", self._on_tray_mode_toggled, mode_id)
             self._tray_mode_items[mode_id] = item
             menu.append(item)
+
+        menu.append(Gtk.SeparatorMenuItem())
+        gpu_root = Gtk.MenuItem(label="GPU Modu")
+        gpu_menu = Gtk.Menu()
+        first_gpu = None
+        for key in ("eco", "standard", "ultimate", "optimized"):
+            if first_gpu is None:
+                item = Gtk.RadioMenuItem.new_with_label(None, GPU_BUTTON_LABELS[key])
+                first_gpu = item
+            else:
+                item = Gtk.RadioMenuItem.new_with_label_from_widget(
+                    first_gpu, GPU_BUTTON_LABELS[key]
+                )
+            item.set_sensitive(has_status)
+            item.connect("toggled", self._on_tray_gpu_toggled, key)
+            self._tray_gpu_items[key] = item
+            gpu_menu.append(item)
+        gpu_root.set_submenu(gpu_menu)
+        menu.append(gpu_root)
 
         menu.append(Gtk.SeparatorMenuItem())
         overlay_item = Gtk.CheckMenuItem(label="Yer Paylaşımı")
@@ -596,7 +727,10 @@ class SlayerApp(Gtk.Application):
         menu.append(quit_item)
 
         menu.show_all()
-        self._indicator.set_menu(menu)
+        if self._xapp_icon is not None:
+            self._xapp_icon.set_secondary_menu(menu)
+        elif self._indicator is not None:
+            self._indicator.set_menu(menu)
 
     # --- pencere görünürlüğü ve konumlandırma ---
 
@@ -621,6 +755,9 @@ class SlayerApp(Gtk.Application):
             return False
         area = monitor.get_workarea()
         w, h = self.window.get_size()
+        if gdk_win is not None:
+            frame = gdk_win.get_frame_extents()
+            w, h = max(w, frame.width), max(h, frame.height)
         x = area.x + area.width - w - 10
         y = area.y + area.height - h - 10
         self.window.move(max(area.x, x), max(area.y, y))
@@ -632,26 +769,50 @@ class SlayerApp(Gtk.Application):
         if not was_visible:
             self.window.set_focus(None)
             GLib.idle_add(self._scrolled.get_vadjustment().set_value, 0)
+        self.window.deiconify()
         self.window.show()
         self.window.present()
         if not was_visible:
             GLib.idle_add(self._place_bottom_right)
-        self._schedule_poll(POLL_VISIBLE_MS)
+        self._sync_poll_interval()
         self._poll_status()
         self._query_display()
 
+    def _hide_window(self):
+        if self._fans_win is not None and self._fans_win.get_visible():
+            self._fans_win.hide()
+        if self._extra_win is not None and self._extra_win.get_visible():
+            self._extra_win._save_fnf5_command()
+            self._extra_win.hide()
+        self.window.hide()
+        self._sync_poll_interval()
+
     def _on_delete_event(self, _window, _event):
         if self._has_tray:
-            self.window.hide()
-            self._schedule_poll(POLL_HIDDEN_MS)
+            self._hide_window()
             return True
         return False
 
     # --- servis yoklama ---
 
+    def _poll_interval(self):
+        visible = (
+            (self.window is not None and self.window.get_visible())
+            or (self._fans_win is not None and self._fans_win.get_visible())
+            or (self._extra_win is not None and self._extra_win.get_visible())
+            or (self._overlay is not None and self._overlay.get_visible())
+        )
+        return POLL_VISIBLE_MS if visible else POLL_HIDDEN_MS
+
+    def _sync_poll_interval(self):
+        self._schedule_poll(self._poll_interval())
+
     def _schedule_poll(self, interval_ms):
+        if self._poll_source is not None and self._poll_interval_ms == interval_ms:
+            return
         if self._poll_source is not None:
             GLib.source_remove(self._poll_source)
+        self._poll_interval_ms = interval_ms
         self._poll_source = GLib.timeout_add(interval_ms, self._on_poll_timer)
 
     def _on_poll_timer(self):
@@ -678,6 +839,8 @@ class SlayerApp(Gtk.Application):
         self._poll_in_flight = False
         if err is not None:
             self._status_error = err
+            self.status = None
+            self._clear_status_ui()
             self._update_errors()
             return False
         self._status_error = None
@@ -693,15 +856,17 @@ class SlayerApp(Gtk.Application):
             self._in_flight.pop(key, None)
 
         if err is not None:
-            self._cmd_error = err
-            self._dismissed_error = None
+            if key != "keyboard_idle":
+                self._cmd_error = err
+                self._dismissed_error = None
             if self.status is not None:
                 self._apply_status(self.status)
             else:
                 self._update_errors()
             return False
 
-        self._cmd_error = None
+        if key != "keyboard_idle":
+            self._cmd_error = None
         self._status_error = None
         self.status = status
         self._apply_status(status)
@@ -714,11 +879,34 @@ class SlayerApp(Gtk.Application):
             btn.set_sensitive(enabled)
         for btn in self._gpu_buttons.values():
             btn.set_sensitive(enabled)
+        for item in self._tray_mode_items.values():
+            item.set_sensitive(enabled)
+        for item in self._tray_gpu_items.values():
+            item.set_sensitive(enabled)
         self._fnlock_btn.set_sensitive(enabled)
         self._kbd_combo.set_sensitive(enabled)
         self._kbd_color_btn.set_sensitive(enabled)
         self._charge_slider.set_sensitive(enabled)
         self._charge_full_btn.set_sensitive(enabled)
+
+    def _clear_status_ui(self):
+        self._cpu_sensor_lbl.set_text("")
+        self._gpu_sensor_lbl.set_text("")
+        self._bat_watts_lbl.set_text("")
+        self._bat_pct_lbl.set_text("")
+        self._bat_pct_lbl.set_tooltip_text(None)
+        self._perf_title.set_text("Performans Modu")
+        self._gpu_title.set_text("GPU Modu")
+        self._gpu_base_hint = ""
+        self._refresh_gpu_hint()
+        self._set_controls_enabled(False)
+        self._update_tray_tooltip(None)
+        if self._fans_win is not None and self._fans_win.get_visible():
+            self._fans_win.update(None)
+        if self._extra_win is not None and self._extra_win.get_visible():
+            self._extra_win.update(None)
+        if self._overlay is not None and self._overlay.get_visible():
+            self._overlay.update(None)
 
     def _update_errors(self):
         messages = []
@@ -762,6 +950,16 @@ class SlayerApp(Gtk.Application):
 
         self._version_label.set_text(f"Sürüm: {status.get('version', VERSION)}")
 
+        if not self._kbd_idle_reset_sent and ec_ok:
+            self._kbd_idle_reset_sent = True
+            self.send("keyboard_idle", "set_keyboard_idle", idle=False)
+
+        ac_changed = self._last_ac is not None and ac != self._last_ac
+        mode_changed = self._last_mode is not None and mode != self._last_mode
+        self._last_mode = mode
+        if ac_changed and mode_changed:
+            self._idle_pool.submit(desktop.notify, mode_cfg["name"])
+
         # Güç kaynağı değişince otomatik ekran hızı uygula
         if self._last_ac is None or ac != self._last_ac:
             self._last_ac = ac
@@ -802,15 +1000,20 @@ class SlayerApp(Gtk.Application):
         try:
             # Performans modu ve tepsi
             modes_list = [(k, v["name"]) for k, v in cfg["modes"].items()]
-            if self._indicator is not None and tuple(modes_list) != self._tray_modes_key:
+            if (self._xapp_icon is not None or self._indicator is not None) and (
+                tuple(modes_list) != self._tray_modes_key
+            ):
                 self._rebuild_tray_menu(modes_list, mode)
 
+            for btn in self._mode_buttons.values():
+                btn.set_sensitive(True)
+            for item in self._tray_mode_items.values():
+                item.set_sensitive(True)
             if not self.is_locked("mode"):
                 custom = mode not in config.MODES
                 plus = "+" if mode_cfg.get("fan_enabled") or mode_cfg.get("power_enabled") else ""
                 self._perf_title.set_text(f"Performans Modu: {mode_cfg['name']}{plus}")
                 for m, btn in self._mode_buttons.items():
-                    btn.set_sensitive(True)
                     btn.set_active(not custom and m == mode)
                 self._fans_btn.set_active(custom)
                 tray_item = self._tray_mode_items.get(mode)
@@ -840,8 +1043,13 @@ class SlayerApp(Gtk.Application):
                     active_key = "optimized" if cfg.get("gpu_auto") else "standard"
                 for k, btn in self._gpu_buttons.items():
                     btn.set_active(k == active_key)
+                for k, item in self._tray_gpu_items.items():
+                    if item.get_active() != (k == active_key):
+                        item.set_active(k == active_key)
             for btn in self._gpu_buttons.values():
                 btn.set_sensitive(not gpu_busy)
+            for item in self._tray_gpu_items.values():
+                item.set_sensitive(not gpu_busy)
 
             # Klavye ve FN-Lock
             fn_lock = status.get("fn_lock")
@@ -873,6 +1081,7 @@ class SlayerApp(Gtk.Application):
             self._updating = False
 
         self._update_errors()
+        self._update_tray_tooltip(status)
         self._sync_idle_timer()
 
         # Açık yan pencereleri ve yer paylaşımını güncelle
@@ -890,6 +1099,20 @@ class SlayerApp(Gtk.Application):
         self._error_box.set_visible(False)
         return True
 
+    def _on_about_clicked(self, _box, event):
+        if event.button != 1:
+            return False
+        dialog = Gtk.AboutDialog(transient_for=self.window, modal=True)
+        dialog.set_program_name("Slayer Helper")
+        dialog.set_version(self.status.get("version", VERSION) if self.status else VERSION)
+        dialog.set_comments("G-Helper'ın Slayer X7T-5060 Linux uyarlaması")
+        dialog.set_website("https://github.com/seerge/g-helper")
+        dialog.set_website_label("https://github.com/seerge/g-helper")
+        dialog.set_logo_icon_name(ICON_NAME)
+        dialog.run()
+        dialog.destroy()
+        return True
+
     def _on_mode_clicked(self, mode):
         if self._updating:
             return
@@ -899,6 +1122,22 @@ class SlayerApp(Gtk.Application):
         if self._updating or not item.get_active():
             return
         self._change_mode(mode)
+
+    def _on_tray_gpu_toggled(self, item, key):
+        if self._updating or not item.get_active():
+            return
+
+        def run():
+            self._on_gpu_clicked(key)
+            if (
+                self.status is not None
+                and not self._gpu_local_busy
+                and not self.is_locked("gpu_auto")
+            ):
+                self._apply_status(self.status)
+            return False
+
+        GLib.idle_add(run)
 
     def _on_tray_overlay_toggled(self, _item):
         if self._updating:
@@ -950,6 +1189,8 @@ class SlayerApp(Gtk.Application):
         self._gpu_local_busy = True
         for btn in self._gpu_buttons.values():
             btn.set_sensitive(False)
+        for item in self._tray_gpu_items.values():
+            item.set_sensitive(False)
         self._gpu_base_hint = "Değiştiriliyor…"
         self._refresh_gpu_hint()
 
@@ -1076,16 +1317,15 @@ class SlayerApp(Gtk.Application):
         if first and self.window.get_visible():
             GLib.idle_add(self._place_bottom_right)
 
-        if first and auto and self._last_ac is not None:
-            self._apply_auto_screen(self._last_ac)
+        if first:
+            if auto and self._last_ac is not None:
+                self._apply_auto_screen(self._last_ac)
+            elif not auto and self.prefs.get("screen_rate") in ("low", "high"):
+                self._set_display_rate(self.prefs["screen_rate"])
         return False
 
     def _apply_auto_screen(self, ac):
-        info = self._display_info
-        if info is None or not info["rates"]:
-            return
-        target = max(info["rates"]) if ac else min(info["rates"])
-        self._set_display_rate(target)
+        self._set_display_rate("high" if ac else "low")
 
     def _on_screen_clicked(self, key):
         info = self._display_info
@@ -1101,25 +1341,26 @@ class SlayerApp(Gtk.Application):
             return
 
         self.set_pref("auto_screen", False)
-        target = min(info["rates"]) if key == "low" else max(info["rates"])
-        self._screen_buttons["auto"].set_active(False)
-        self._set_display_rate(target)
+        self.set_pref("screen_rate", key)
+        self._apply_display(info)
+        self._set_display_rate(key)
 
-    def _set_display_rate(self, rate):
-        info = self._display_info
-        if info is None or abs(rate - info["current"]) < 0.5:
-            return
+    def _set_display_rate(self, target):
         for btn in self._screen_buttons.values():
             btn.set_sensitive(False)
 
         def work():
-            try:
-                display.set_rate(info, rate)
-                err = None
-            except RuntimeError as e:
-                err = str(e)
-            updated = display.query()
-            GLib.idle_add(self._on_display_done, updated, err)
+            info = display.query()
+            err = None
+            if info is not None and info["rates"]:
+                rate = min(info["rates"]) if target == "low" else max(info["rates"])
+                if abs(rate - info["current"]) >= 0.5:
+                    try:
+                        display.set_rate(info, rate)
+                    except RuntimeError as e:
+                        err = str(e)
+                    info = display.query()
+            GLib.idle_add(self._on_display_done, info, err)
 
         self._display_pool.submit(work)
 
@@ -1148,7 +1389,7 @@ class SlayerApp(Gtk.Application):
                 GLib.source_remove(self._idle_source)
                 self._idle_source = None
                 self._idle_interval = None
-            if self._kbd_idle:
+            if self._kbd_idle and self.status is not None:
                 self._kbd_idle = False
                 self.send("keyboard_idle", "set_keyboard_idle", idle=False)
             return
@@ -1195,7 +1436,7 @@ class SlayerApp(Gtk.Application):
     def _refresh_autostart(self):
         self._updating = True
         try:
-            self._autostart_chk.set_active(os.path.exists(AUTOSTART_PATH))
+            self._autostart_chk.set_active(_is_autostart_enabled())
         finally:
             self._updating = False
 

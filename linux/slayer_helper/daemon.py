@@ -21,6 +21,7 @@ from .ec import CPU_TEMP, DEVICE, EC, GPU_TEMP, MAIN_FAN_RPM, PWM_MAX, SECOND_FA
 
 SOCKET = "/run/slayer-helper/daemon.sock"
 STATE = "/var/lib/slayer-helper/config.json"
+RUNTIME = "/run/slayer-helper/runtime.json"
 MAX_REQUEST = 8192
 CHARGE_CHECK_SECONDS = 20
 MAX_FAN_FAILURES = 5
@@ -29,10 +30,11 @@ log = logging.getLogger("slayer-helper")
 
 
 class Service:
-    def __init__(self, ec, state_path, sysif=system):
+    def __init__(self, ec, state_path, sysif=system, runtime_path=None):
         self.ec = ec
         self.sys = sysif
         self.path = state_path
+        self.runtime_path = runtime_path
         self.lock = threading.RLock()
         self.gpu_lock = threading.Lock()
         self.errors = {}
@@ -47,15 +49,18 @@ class Service:
         self.boost_changed = False
         self.aspm_changed = False
         self.wakeup_changed = []
+        self.nv_stopped = False
         self.gpu_tuned = False
         self.charge_full = False
         self.kbd_saved = None
         self.fn_lock = None
         self.ac = self.sys.on_ac()
         self.ec_ready = False
-        self.gpu_reboot = False
         self.gpu_busy = False
         self.gpu_mode = self._guard("gpu", self.sys.gpu_mode)
+        self.boot_gpu = self.gpu_mode
+        self.runtime_saved = None
+        self.load_runtime()
         self.next_charge_check = 0.0
         self.clock_gap = self._clock_gap()
 
@@ -85,6 +90,44 @@ class Service:
         self.errors.pop(key, None)
         return result
 
+    # --- açılıştan beri değiştirdiklerimiz ---
+
+    RUNTIME_KEYS = ("limits_changed", "stock_limits", "boost_changed", "aspm_changed",
+                    "wakeup_changed", "nv_stopped", "boot_gpu")
+
+    def load_runtime(self):
+        """Servis çökmüşse sistemin asıl değerlerini geri kazanır; /run açılışta boşalır."""
+        try:
+            with open(self.runtime_path, encoding="utf-8") as f:
+                saved = json.load(f)
+            values = {key: saved[key] for key in self.RUNTIME_KEYS}
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        if not values["limits_changed"]:
+            del values["stock_limits"]  # değiştirmediysek az önce okunan geçerli
+        for key, value in values.items():
+            setattr(self, key, value)
+
+    def save_runtime(self):
+        if self.runtime_path is None:
+            return
+        text = json.dumps({key: getattr(self, key) for key in self.RUNTIME_KEYS})
+        if text == self.runtime_saved:
+            return
+
+        def write():
+            temp = self.runtime_path + ".tmp"
+            with open(temp, "w", encoding="utf-8") as f:
+                f.write(text)
+            os.replace(temp, self.runtime_path)
+            self.runtime_saved = text
+
+        self._guard("runtime", write)
+
+    @property
+    def gpu_reboot(self):
+        return self.gpu_mode != self.boot_gpu
+
     @staticmethod
     def _clock_gap():
         # BOOTTIME uykuda da ilerler, MONOTONIC ilerlemez: fark artarsa uyku olmuştur.
@@ -98,6 +141,7 @@ class Service:
                 self.cfg["mode"] = self.cfg["auto_mode"]["ac" if self.ac else "battery"]
             self.apply_mode()
             self.apply_options()
+            self.save_runtime()
 
     def current(self):
         return self.cfg["modes"][self.cfg["mode"]]
@@ -116,6 +160,9 @@ class Service:
             self._guard("boost", self.sys.set_boost, item["boost"])
 
     def apply_gpu_tuning(self):
+        if self.gpu_mode == "intel":  # Eko'da NVIDIA kartı yok
+            self.errors.pop("gpu_tuning", None)
+            return
         gpu = self.current()["gpu"]
         if gpu["enabled"]:
             self.gpu_tuned = True
@@ -137,8 +184,15 @@ class Service:
             self._guard("net_sleep", self.sys.set_net_wakeup, self.wakeup_changed, True)
             self.wakeup_changed = []
         if self.cfg["nv_services"]:
-            running = self.gpu_mode != "intel" and not self.cfg["gpu_auto"]
+            running = self.gpu_mode == "nvidia" or (
+                self.gpu_mode != "intel" and not self.cfg["gpu_auto"])
+            self.nv_stopped = not running
             self._guard("nv_services", self.sys.set_nvidia_service, running)
+        else:
+            self.errors.pop("nv_services", None)
+            if self.nv_stopped and self.gpu_mode != "intel":
+                self._guard("nv_services", self.sys.set_nvidia_service, True)
+            self.nv_stopped = False
 
     def apply_aspm(self):
         off = self.cfg["aspm_off"] and self.ac
@@ -248,7 +302,17 @@ class Service:
                     self.save()
 
             self.read_sensors()
+            self.sync_fn_lock()
             self.drive_fan()
+            self.save_runtime()
+
+    def sync_fn_lock(self):
+        """Kilit klavyeden değiştirildiyse uykudan dönüşte eskisine çevirme."""
+        saved = self.cfg["fn_lock"]
+        if (saved is not None and self.fn_lock is not None and saved != self.fn_lock
+                and not {"fn_lock", "sensors"} & self.errors.keys()):
+            self.cfg["fn_lock"] = self.fn_lock
+            self.save()
 
     def read_sensors(self):
         values = {"cpu_temp": None, "gpu_temp": None, "fan1": None, "fan2": None,
@@ -315,6 +379,8 @@ class Service:
                 self._guard("boost", self.sys.set_boost, True)
             if self.aspm_changed:
                 self._guard("aspm", self.sys.set_aspm, "default")
+            self.boost_changed = self.aspm_changed = False
+            self.save_runtime()
 
     # --- istekler ---
 
@@ -373,6 +439,7 @@ class Service:
         with self.lock:
             action(req)
             self.save()
+            self.save_runtime()
         return self.status()
 
     def set_mode(self, req):
@@ -520,9 +587,10 @@ class Service:
             self.sys.set_gpu_mode(mode)
             with self.lock:
                 self.gpu_mode = mode
-                self.gpu_reboot = True
                 self.errors.pop("gpu", None)
                 self.apply_options()
+                self.apply_gpu_tuning()
+                self.save_runtime()
         finally:
             self.gpu_busy = False
             self.gpu_lock.release()
@@ -571,12 +639,13 @@ def main():
     parser = argparse.ArgumentParser(description="Slayer Helper donanım servisi")
     parser.add_argument("--socket", default=SOCKET)
     parser.add_argument("--state", default=STATE)
+    parser.add_argument("--runtime", default=RUNTIME)
     parser.add_argument("--device", default=DEVICE)
     parser.add_argument("--group", default="", help="sokete erişebilecek grup")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-    service = Service(EC(args.device), args.state)
+    service = Service(EC(args.device), args.state, runtime_path=args.runtime)
     service.start()
     server = Server(args.socket, args.group, service)
     threading.Thread(target=server.serve_forever, daemon=True).start()

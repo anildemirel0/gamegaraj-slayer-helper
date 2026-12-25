@@ -2,8 +2,6 @@
 
 import argparse
 import json
-import shutil
-import subprocess
 import sys
 
 from . import client
@@ -12,25 +10,6 @@ from . import client
 def _label(data):
     cfg = data["config"]
     return cfg["modes"][cfg["mode"]]["name"]
-
-
-def _notify(label):
-    if not shutil.which("notify-send"):
-        return
-    try:
-        subprocess.run(
-            [
-                "notify-send",
-                "-a", "Slayer Helper",
-                "-i", "slayer-helper",
-                "Performans modu",
-                f"{label} moduna geçildi",
-            ],
-            check=False,
-            timeout=5,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        pass
 
 
 def main(argv=None):
@@ -55,6 +34,7 @@ def main(argv=None):
             desktop.run_action(prefs["fnf5"], prefs["fnf5_command"])
         except (client.ServiceError, GLib.Error, OSError) as e:
             print(e, file=sys.stderr)
+            desktop.notify(str(e))
             return 1
         return 0
 
@@ -67,9 +47,11 @@ def main(argv=None):
                 data = client.request("set_mode", mode=args.mode)
                 print(_label(data))
             else:
+                from . import desktop
                 data = client.request("cycle_mode")
-                print(_label(data))
-                _notify(_label(data))
+                label = _label(data)
+                print(label)
+                desktop.notify(label)
         except client.ServiceError as e:
             print(e, file=sys.stderr)
             return 1

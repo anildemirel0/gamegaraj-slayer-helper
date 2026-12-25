@@ -142,7 +142,7 @@ class ThermalLog:
                 return
             sensors = status.get("sensors") or {}
             duty = status.get("duty")
-            pwm = duty * 2 if duty is not None else None
+            pwm = max(30, duty * 2) if duty is not None else None
             elapsed = int(max(0.0, time.monotonic() - self._started))
             row = [
                 datetime.now().strftime("%H:%M:%S"),

@@ -141,6 +141,70 @@ class DaemonTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 svc.handle(bad)
 
+    def _crashy(self):
+        """stop() çağrılmadan yeniden kurulan servis: çökme sonrası durum."""
+        svc = daemon.Service(self.dev, self.state_path, sysif=self.sys,
+                             runtime_path=os.path.join(self.tmp.name, "runtime.json"))
+        svc.start()
+        svc.tick()
+        return svc
+
+    def test_crash_keeps_stock_values(self):
+        svc = self._crashy()
+        power = {"cmd": "set_power", "mode": "balanced", "pl1": 20, "pl2": 30}
+        svc.handle({**power, "enabled": True})
+        svc.handle({"cmd": "set_option", "name": "net_sleep_off", "enabled": True})
+        svc.handle({"cmd": "set_gpu_mode", "mode": "intel"})
+        svc = self._crashy()
+        self.assertTrue(svc.status()["gpu"]["reboot_required"])
+        svc.handle({**power, "enabled": False})
+        svc.handle({"cmd": "set_option", "name": "net_sleep_off", "enabled": False})
+        self.assertEqual(self.sys.limits, (55_000_000, 100_000_000))
+        self.assertEqual(self.sys.wakeup, {"eth": True, "wifi": False})
+        st = svc.handle({"cmd": "set_gpu_mode", "mode": "on-demand"})
+        self.assertFalse(st["gpu"]["reboot_required"])
+        # Temiz kapanıştan sonra dışarıdan değişen sınır yeni stok değerdir.
+        svc.stop()
+        self.sys.limits = (60_000_000, 110_000_000)
+        self.assertEqual(self._crashy().stock_limits, (60_000_000, 110_000_000))
+
+    def test_corrupt_runtime_is_ignored(self):
+        for text in ("{", "[]", '{"nv_stopped": true}'):
+            with open(os.path.join(self.tmp.name, "runtime.json"), "w") as f:
+                f.write(text)
+            self.assertFalse(self._crashy().nv_stopped)
+
+    def test_nvidia_service_restored(self):
+        svc = self._service()
+        opt = {"cmd": "set_option", "name": "nv_services"}
+        svc.handle({**opt, "enabled": True})
+        self.assertFalse(self.sys.nv_service)
+        svc.handle({**opt, "enabled": False})
+        self.assertTrue(self.sys.nv_service)
+        svc.handle({"cmd": "set_gpu_mode", "mode": "nvidia"})
+        svc.handle({**opt, "enabled": True})
+        self.assertTrue(self.sys.nv_service)
+
+    def test_gpu_tuning_skipped_in_eco(self):
+        svc = self._service()
+        with mock.patch.object(daemon.nvidia, "apply", side_effect=OSError("NVML yok")) as apply:
+            tune = {"cmd": "set_gpu_tuning", "mode": "turbo", "enabled": True,
+                    "core": 50, "memory": 100, "clock": 2000}
+            svc.handle(tune)
+            st = svc.handle({"cmd": "set_mode", "mode": "turbo"})
+            self.assertIn("gpu_tuning", st["errors"])
+            calls = apply.call_count
+            st = svc.handle({"cmd": "set_gpu_mode", "mode": "intel"})
+            self.assertNotIn("gpu_tuning", st["errors"])
+            self.assertEqual(apply.call_count, calls)
+
+    def test_fn_lock_follows_keyboard(self):
+        svc = self._service()
+        svc.handle({"cmd": "set_fn_lock", "enabled": True})
+        self.dev.set_fn_lock(False)
+        svc.tick()
+        self.assertFalse(config.load(self.state_path)["fn_lock"])
+
     def test_options_restore_only_what_changed(self):
         svc = self._service()
         self.assertTrue(self.sys.runtime_auto)

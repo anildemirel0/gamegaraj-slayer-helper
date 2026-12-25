@@ -58,7 +58,7 @@ class ThermalLogTest(unittest.TestCase):
         self.assertEqual(rows[1]["mode"], "Turbo")
         self.assertIsNone(rows[2]["cpu"])
         self.assertEqual(rows[2]["cpu_rpm"], 0)
-        self.assertEqual(rows[2]["pwm"], 0)
+        self.assertEqual(rows[2]["pwm"], 30)  # servis eğri %0 olsa da en az 30 yazar
         self.assertEqual(rows[3]["mode"], "Sessiz")
         self.assertEqual(rows[3]["event"], "Mod, değişti hemen")
 

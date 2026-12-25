@@ -7,6 +7,8 @@ Wants=power-profiles-daemon.service
 Environment=PYTHONPATH=/usr/local/lib/slayer-helper
 ExecStart=/usr/bin/python3 -m slayer_helper.daemon --group sudo
 RuntimeDirectory=slayer-helper
+# Çöküp yeniden başlarsa değiştirdiği sistem ayarlarını hatırlasın
+RuntimeDirectoryPreserve=yes
 StateDirectory=slayer-helper
 Restart=on-failure
 RestartSec=3
