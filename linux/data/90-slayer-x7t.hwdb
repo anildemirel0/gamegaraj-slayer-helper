@@ -1,4 +1,4 @@
 # Slayer X7T-5060: Fn tuşu tek başına e0 78 kodunu gönderir; bir eyleme bağlanmaz.
-# Fn+F5 hiçbir kod üretmez, bu yüzden kısayol olarak Süper+F5 kullanılır.
+# Fn+F5 hiçbir kod üretmez, bu yüzden kısayol olarak Win+F5 kullanılır.
 evdev:atkbd:dmi:bvn*:bvr*:bd*:svnGAMEGARAJ:pnSLAYERX7T-5060:*
  KEYBOARD_KEY_f8=fn

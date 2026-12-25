@@ -1,4 +1,4 @@
-"""Kullanıcı oturumuna ait ayarlar ve Süper+F5 eylemleri (root gerekmez)."""
+"""Kullanıcı oturumuna ait ayarlar ve Win+F5 eylemleri (root gerekmez)."""
 
 import json
 import os
@@ -85,7 +85,7 @@ def _settings(schema, path=None):
 
 
 def bind_key(action):
-    """Süper+F5'i masaüstüne bağlar. touchpad: Cinnamon'un kendi işlevi."""
+    """Win+F5'i masaüstüne bağlar. touchpad: Cinnamon'un kendi işlevi."""
     media, keys = _settings(_MEDIA), _settings(_KEYS)
     if media is None or keys is None:
         raise RuntimeError("Tuş ataması yalnızca Cinnamon masaüstünde çalışır")
@@ -99,7 +99,7 @@ def bind_key(action):
     else:
         media.set_strv("touchpad-toggle", toggle)
         item = _settings(_CUSTOM, _CUSTOM_PATH)
-        item.set_string("name", "Slayer Helper Süper+F5")
+        item.set_string("name", "Slayer Helper Win+F5")
         item.set_string("command", "slayer-helper --key")
         item.set_strv("binding", [_KEY])
         keys.set_strv("custom-list", custom + [_CUSTOM_ID])
