@@ -198,6 +198,28 @@ class DaemonTest(unittest.TestCase):
             self.assertNotIn("gpu_tuning", st["errors"])
             self.assertEqual(apply.call_count, calls)
 
+    def test_idle_tick_leaves_ec_alone(self):
+        svc = self._service()
+        with mock.patch.object(svc, "read_sensors", wraps=svc.read_sensors) as read:
+            svc.tick(sensors=False)
+            self.assertEqual(read.call_count, 0)
+            svc.sensors_at -= 60  # eski ölçüm: durum istenince yenilenir
+            svc.handle({"cmd": "status"})
+            svc.handle({"cmd": "status"})
+            self.assertEqual(read.call_count, 1)
+            svc.handle({"cmd": "set_fan", "mode": svc.cfg["mode"], "enabled": True,
+                        "curve": svc.current()["curve"]})
+            svc.tick(sensors=False)  # fan eğrisi sıcaklıksız çalışamaz
+            self.assertEqual(read.call_count, 2)
+        self.assertIsNotNone(svc.duty)
+
+    def test_idle_tick_follows_power_source(self):
+        svc = self._service()
+        svc.handle({"cmd": "set_auto_mode", "enabled": True, "ac": "turbo", "battery": "silent"})
+        self.sys.ac = False
+        svc.tick(sensors=False)
+        self.assertEqual(svc.cfg["mode"], "silent")
+
     def test_fn_lock_follows_keyboard(self):
         svc = self._service()
         svc.handle({"cmd": "set_fn_lock", "enabled": True})

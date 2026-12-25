@@ -121,17 +121,83 @@ def set_clamshell(enabled):
     Gio.Settings.sync()
 
 
-def idle_seconds():
-    """Klavye/fare kullanılmayan süre; okunamazsa None."""
+class IdleWatch:
+    """Boşta kalmayı Cinnamon'un kendisi bildirir; sürekli sormak gerekmez."""
+
+    NAME = "org.cinnamon.Muffin.IdleMonitor"
+    PATH = "/org/cinnamon/Muffin/IdleMonitor/Core"
+
+    def __init__(self, on_change):
+        self._on_change = on_change
+        self._timeout = 0
+        self._idle_id = self._active_id = None
+        try:
+            self._bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        except GLib.Error:
+            self._bus = None
+            return
+        self._bus.signal_subscribe(self.NAME, self.NAME, "WatchFired", self.PATH, None,
+                                   Gio.DBusSignalFlags.NONE, self._fired)
+        # Cinnamon yeniden başlarsa eski kayıtlar silinir.
+        Gio.bus_watch_name_on_connection(self._bus, self.NAME, Gio.BusNameWatcherFlags.NONE,
+                                         lambda *_: self._arm(), self._vanished)
+
+    def _call(self, method, args=None):
+        try:
+            reply = self._bus.call_sync(self.NAME, self.PATH, self.NAME, method, args, None,
+                                        Gio.DBusCallFlags.NO_AUTO_START, 500, None)
+        except GLib.Error:
+            return None
+        return reply.unpack()[0] if reply.n_children() else None
+
+    def set_timeout(self, seconds):
+        """0 = izleme."""
+        if self._bus is None or seconds == self._timeout:
+            return
+        self._timeout = seconds
+        self._arm()
+
+    def _vanished(self, *_):
+        self._forget()
+        self._on_change(False)  # hareket bildirimi artık gelmez; ışık kapalı kalmasın
+
+    def _forget(self):
+        self._idle_id = self._active_id = None
+
+    def _arm(self):
+        for watch in (self._idle_id, self._active_id):
+            if watch is not None:
+                self._call("RemoveWatch", GLib.Variant("(u)", (watch,)))
+        self._forget()
+        if self._timeout > 0:
+            self._idle_id = self._call(
+                "AddIdleWatch", GLib.Variant("(t)", (self._timeout * 1000,)))
+
+    def _fired(self, _bus, _sender, _path, _iface, _signal, params):
+        watch = params.unpack()[0]
+        if watch == self._idle_id:
+            if self._active_id is None:  # tek seferlik: ilk harekette haber verir
+                self._active_id = self._call("AddUserActiveWatch")
+            self._on_change(True)
+        elif watch == self._active_id:
+            self._active_id = None
+            self._on_change(False)
+
+
+def on_power_change(callback):
+    """Fiş takılıp çekilince haber verir (UPower)."""
     try:
-        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        reply = bus.call_sync(
-            "org.cinnamon.Muffin.IdleMonitor", "/org/cinnamon/Muffin/IdleMonitor/Core",
-            "org.cinnamon.Muffin.IdleMonitor", "GetIdletime", None, None,
-            Gio.DBusCallFlags.NONE, 500, None)
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
     except GLib.Error:
-        return None
-    return reply.unpack()[0] / 1000
+        return
+
+    def changed(*args):
+        if "OnBattery" in args[5].unpack()[1]:
+            callback()
+
+    bus.signal_subscribe("org.freedesktop.UPower", "org.freedesktop.DBus.Properties",
+                         "PropertiesChanged", "/org/freedesktop/UPower", None,
+                         Gio.DBusSignalFlags.NONE, changed)
 
 
 def _player(command):

@@ -25,6 +25,10 @@ RUNTIME = "/run/slayer-helper/runtime.json"
 MAX_REQUEST = 8192
 CHARGE_CHECK_SECONDS = 20
 MAX_FAN_FAILURES = 5
+FAN_TICK = 1        # fan eğrisi etkinken döngü aralığı (sn)
+IDLE_TICK = 3       # fanı EC yönetirken: yalnızca güç kaynağı ve uyku izlenir
+SENSOR_MAX_AGE = 1.2  # durum istenince bundan eski ölçüm yenilenir
+WATTS_MAX_GAP = 10  # daha uzun aranın ortalaması anlık güç sayılmaz
 
 log = logging.getLogger("slayer-helper")
 
@@ -43,6 +47,7 @@ class Service:
         self.duty = None
         self.sensors = {"cpu_temp": None, "gpu_temp": None, "fan1": None, "fan2": None,
                         "cpu_watts": None}
+        self.sensors_at = float("-inf")
         self.energy = None
         self.stock_limits = self.sys.get_power_limits()
         self.limits_changed = False
@@ -264,7 +269,8 @@ class Service:
 
     # --- saniyelik döngü ---
 
-    def tick(self):
+    def tick(self, sensors=True):
+        """sensors=False: kimse bakmıyorsa EC'yi boşuna okuma (fan eğrisi hep okur)."""
         with self.lock:
             ready = self.ec.available
             appeared = ready and not self.ec_ready
@@ -301,9 +307,10 @@ class Service:
                     self.apply_mode()
                     self.save()
 
-            self.read_sensors()
-            self.sync_fn_lock()
-            self.drive_fan()
+            if sensors or self.runner is not None:
+                self.read_sensors()
+                self.sync_fn_lock()
+                self.drive_fan()
             self.save_runtime()
 
     def sync_fn_lock(self):
@@ -328,12 +335,15 @@ class Service:
         if values["cpu_temp"] is None:
             values["cpu_temp"] = self.sys.cpu_temp()
         self.sensors = values
+        self.sensors_at = time.monotonic()
 
     def read_cpu_watts(self):
         energy, now = self.sys.energy(), time.monotonic()
         last, self.energy = self.energy, (energy, now)
         if energy is None or last is None or last[0] is None or energy < last[0]:
             return None  # ilk okuma ya da sayaç başa döndü
+        if now - last[1] > WATTS_MAX_GAP:
+            return None
         return round((energy - last[0]) / 1e6 / max(now - last[1], 0.1), 1)
 
     def drive_fan(self):
@@ -411,7 +421,10 @@ class Service:
         if not isinstance(cmd, str):
             raise ValueError("Bilinmeyen komut")
         if cmd == "status":
-            return self.status()
+            with self.lock:
+                if time.monotonic() - self.sensors_at > SENSOR_MAX_AGE:
+                    self.tick()
+                return self.status()
         if cmd == "set_gpu_mode":
             self.set_gpu_mode(req.get("mode"))
             return self.status()
@@ -657,10 +670,10 @@ def main():
 
     while not done.is_set():
         try:
-            service.tick()
+            service.tick(sensors=False)
         except Exception:
             log.exception("Döngü hatası")
-        done.wait(1)
+        done.wait(IDLE_TICK if service.runner is None else FAN_TICK)
 
     server.shutdown()
     server.server_close()

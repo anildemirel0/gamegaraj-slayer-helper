@@ -712,6 +712,10 @@ class FansWindow(Gtk.Window):
 
     # --- termal kayıt ---
 
+    @property
+    def recording(self):
+        return self._log.recording
+
     def _toggle_recording(self):
         if self._log.recording:
             self._log.stop()
@@ -729,6 +733,7 @@ class FansWindow(Gtk.Window):
             self._log.sample(status)
             self._log_timer = GLib.timeout_add(1000, self._on_log_tick)
         self._update_record_button()
+        self._app._sync_poll_interval()
         if self._report and self._report.get_visible():
             self._report.reload()
 

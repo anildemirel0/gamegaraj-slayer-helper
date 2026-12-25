@@ -46,11 +46,10 @@ AUTOSTART_CONTENT = (
 )
 
 POLL_VISIBLE_MS = 1500
-POLL_HIDDEN_MS = 5000
+POLL_HIDDEN_MS = 15000
+POLL_RECORD_MS = 4000  # gizliyken termal kayıt sürüyorsa
 DEBOUNCE_MS = 350
 GPU_TIMEOUT = 650
-IDLE_POLL_MS = 2000
-IDLE_DARK_POLL_MS = 300
 
 GPU_TITLES = {
     "intel": "Sadece iGPU",
@@ -184,9 +183,8 @@ class SlayerApp(Gtk.Application):
         self._poll_source = None
         self._poll_interval_ms = None
         self._poll_in_flight = False
-        self._idle_source = None
-        self._idle_interval = None
-        self._idle_in_flight = False
+        self._iconified = False
+        self._idle_watch = desktop.IdleWatch(self._on_idle_changed)
         self._kbd_idle = False
         self._kbd_idle_reset_sent = False
         self._debounce_sources = {}
@@ -233,6 +231,7 @@ class SlayerApp(Gtk.Application):
             self._ensure_overlay().update(self.status)
             self._overlay.show_all()
             self._update_overlay_ui(True)
+        desktop.on_power_change(self._on_power_change)
         self._poll_status()
         self._query_display()
 
@@ -261,9 +260,6 @@ class SlayerApp(Gtk.Application):
             GLib.source_remove(self._poll_source)
             self._poll_source = None
             self._poll_interval_ms = None
-        if self._idle_source is not None:
-            GLib.source_remove(self._idle_source)
-            self._idle_source = None
         for source_id in self._debounce_sources.values():
             GLib.source_remove(source_id)
         self._debounce_sources.clear()
@@ -421,6 +417,7 @@ class SlayerApp(Gtk.Application):
         win.set_keep_above(bool(self.prefs.get("topmost")))
         win.get_style_context().add_class("gh-window")
         win.connect("delete-event", self._on_delete_event)
+        win.connect("window-state-event", self._on_window_state)
         widgets.on_resize(win, self._place_bottom_right)
         self.window = win
 
@@ -727,6 +724,7 @@ class SlayerApp(Gtk.Application):
         menu.append(quit_item)
 
         menu.show_all()
+        menu.connect("map", lambda *_: self._poll_status())  # gizliyken seyrek yokluyoruz
         if self._xapp_icon is not None:
             self._xapp_icon.set_secondary_menu(menu)
         elif self._indicator is not None:
@@ -797,12 +795,29 @@ class SlayerApp(Gtk.Application):
 
     def _poll_interval(self):
         visible = (
-            (self.window is not None and self.window.get_visible())
+            (self.window is not None and self.window.get_visible() and not self._iconified)
             or (self._fans_win is not None and self._fans_win.get_visible())
             or (self._extra_win is not None and self._extra_win.get_visible())
             or (self._overlay is not None and self._overlay.get_visible())
         )
-        return POLL_VISIBLE_MS if visible else POLL_HIDDEN_MS
+        if visible:
+            return POLL_VISIBLE_MS
+        if self._fans_win is not None and self._fans_win.recording:
+            return POLL_RECORD_MS
+        return POLL_HIDDEN_MS
+
+    def _on_window_state(self, _window, event):
+        iconified = bool(event.new_window_state & Gdk.WindowState.ICONIFIED)
+        if iconified != self._iconified:
+            self._iconified = iconified
+            self._sync_poll_interval()
+            if not iconified:
+                self._poll_status()
+        return False
+
+    def _on_power_change(self):
+        # Servis güç kaynağına en geç 3 sn'de bir bakıyor; taze durum isteyelim.
+        GLib.timeout_add(1300, lambda: self._poll_status() or False)
 
     def _sync_poll_interval(self):
         self._schedule_poll(self._poll_interval())
@@ -1384,52 +1399,16 @@ class SlayerApp(Gtk.Application):
 
     def _sync_idle_timer(self):
         timeout = self._idle_timeout_setting()
-        if timeout <= 0:
-            if self._idle_source is not None:
-                GLib.source_remove(self._idle_source)
-                self._idle_source = None
-                self._idle_interval = None
-            if self._kbd_idle and self.status is not None:
-                self._kbd_idle = False
-                self.send("keyboard_idle", "set_keyboard_idle", idle=False)
-            return
+        if self.status is not None:
+            self._idle_watch.set_timeout(timeout)
+        if timeout <= 0 and self._kbd_idle and self.status is not None:
+            self._kbd_idle = False
+            self.send("keyboard_idle", "set_keyboard_idle", idle=False)
 
-        desired = IDLE_DARK_POLL_MS if self._kbd_idle else IDLE_POLL_MS
-        if self._idle_source is None or self._idle_interval != desired:
-            if self._idle_source is not None:
-                GLib.source_remove(self._idle_source)
-            self._idle_interval = desired
-            self._idle_source = GLib.timeout_add(desired, self._on_idle_timer)
-
-    def _on_idle_timer(self):
-        if self._idle_in_flight:
-            return True
-        if self._idle_timeout_setting() <= 0:
-            self._sync_idle_timer()
-            return False
-        self._idle_in_flight = True
-
-        def work():
-            idle_s = desktop.idle_seconds()
-            GLib.idle_add(self._on_idle_done, idle_s)
-
-        self._idle_pool.submit(work)
-        return True
-
-    def _on_idle_done(self, idle_s):
-        self._idle_in_flight = False
-        timeout = self._idle_timeout_setting()
-        if timeout <= 0:
-            self._sync_idle_timer()
-            return False
-        if idle_s is None:
-            return False
-        want_idle = idle_s >= timeout
-        if want_idle != self._kbd_idle:
-            self._kbd_idle = want_idle
-            self.send("keyboard_idle", "set_keyboard_idle", idle=want_idle)
-            self._sync_idle_timer()
-        return False
+    def _on_idle_changed(self, idle):
+        if idle != self._kbd_idle and self._idle_timeout_setting() > 0:
+            self._kbd_idle = idle
+            self.send("keyboard_idle", "set_keyboard_idle", idle=idle)
 
     # --- açılışta başlat ---
 

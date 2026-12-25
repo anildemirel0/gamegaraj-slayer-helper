@@ -131,13 +131,19 @@ def set_gpu_runtime(auto):
             write(os.path.join(os.path.dirname(path), "power/control"), "auto" if auto else "on")
 
 
+_nvidia_dev = None
+
+
 def nvidia():
     """dGPU durumu; ekran kartını uykudan uyandırmadan yalnızca sysfs okur."""
-    for dev in glob.glob("/sys/bus/pci/devices/*"):
-        if read_text(dev + "/vendor") != NVIDIA_PCI_VENDOR:
-            continue
-        if not (read_text(dev + "/class") or "").startswith("0x03"):
-            continue
+    global _nvidia_dev  # her istekte bütün PCI aygıtlarını taramayalım
+    if _nvidia_dev is None or not os.path.exists(_nvidia_dev):
+        _nvidia_dev = next(
+            (dev for dev in glob.glob("/sys/bus/pci/devices/*")
+             if read_text(dev + "/vendor") == NVIDIA_PCI_VENDOR
+             and (read_text(dev + "/class") or "").startswith("0x03")), None)
+    dev = _nvidia_dev
+    if dev is not None:
         return {
             "present": True,
             "driver": os.path.exists("/proc/driver/nvidia/version"),
