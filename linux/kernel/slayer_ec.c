@@ -7,16 +7,25 @@
  * writable, so a userspace bug cannot reach the rest of the EC.
  *
  *  - most registers: ACPI methods ECRR / ECRW of the INOU0000 device
- *  - 0x087F, 0x1804, 0x1809: WMI mailbox, they are outside the direct window
+ *  - 0x087F, 0x1804, 0x1809: WMI mailbox, direct access does not work
+ *
+ * Writing 30..200 to 0x1804 drives both fans, writing 0 returns them to the
+ * firmware. They also return when the device is closed, before suspend, and when
+ * no value was written for FAN_WATCHDOG_SECONDS.
  */
 #include <linux/acpi.h>
+#include <linux/atomic.h>
+#include <linux/delay.h>
+#include <linux/bits.h>
 #include <linux/dmi.h>
 #include <linux/fs.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/slab.h>
+#include <linux/suspend.h>
 #include <linux/uaccess.h>
+#include <linux/workqueue.h>
 
 #define EC_HID			"INOU0000"
 #define EC_WMI_GUID		"ABBC0F6F-8EA1-11D1-00A0-C90629100000"
@@ -25,8 +34,14 @@
 #define EC_SPACE		0x2000
 
 #define EC_CHARGE_STORED	0x087f
+
 #define EC_PWM_1		0x1804
 #define EC_PWM_2		0x1809
+#define EC_FAN_MODE		0x0751
+#define EC_FAN_MODE_BOOST	BIT(6)
+
+#define FAN_WATCHDOG_SECONDS	10
+#define FAN_RENEW_SECONDS	(50 * 60)
 
 static bool force;
 module_param(force, bool, 0444);
@@ -34,6 +49,13 @@ MODULE_PARM_DESC(force, "Load on machines other than the Slayer X7T-5060");
 
 static struct acpi_device *ec_adev;
 static DEFINE_MUTEX(ec_lock);
+static atomic_t ec_opened = ATOMIC_INIT(0);
+static bool fan_manual;
+static bool suspending;
+static unsigned long fan_renew_at;
+
+static void fan_watchdog_fn(struct work_struct *work);
+static DECLARE_DELAYED_WORK(fan_watchdog, fan_watchdog_fn);
 
 static bool ec_is_mailbox(u16 addr)
 {
@@ -59,8 +81,7 @@ static bool ec_writable(u16 addr, u8 val)
 	case 0x07c3:			/* charge limit gate */
 		return val == 0 || val == 4;
 	case EC_PWM_1:
-	case EC_PWM_2:
-		return val >= 30 && val <= 200;
+		return val == 0 || (val >= 30 && val <= 200);
 	default:
 		return false;
 	}
@@ -131,6 +152,102 @@ static int ec_write_reg(u16 addr, u8 val)
 	return 0;
 }
 
+static int ec_update_bits(u16 addr, u8 mask, bool set)
+{
+	u8 old, new;
+	int ret;
+
+	ret = ec_read_reg(addr, &old);
+	if (ret)
+		return ret;
+	new = set ? old | mask : old & ~mask;
+	return new == old ? 0 : ec_write_reg(addr, new);
+}
+
+/*
+ * The EC only keeps a written PWM while its boost mode is on. Boost on its own
+ * means full speed, so it is safe if the PWM write that follows fails.
+ * Called with ec_lock held; val 0 returns the fans to the firmware.
+ */
+static int ec_set_fan(u8 val)
+{
+	int ret;
+
+	if (!val) {
+		ret = ec_update_bits(EC_FAN_MODE, EC_FAN_MODE_BOOST, false);
+		if (!ret)
+			fan_manual = false;
+		return ret;
+	}
+
+	if (suspending)
+		return -EBUSY;
+
+	/* The EC ends boost control after about an hour unless it is restarted. */
+	if (fan_manual && time_after(jiffies, fan_renew_at)) {
+		ret = ec_update_bits(EC_FAN_MODE, EC_FAN_MODE_BOOST, false);
+		if (ret)
+			return ret;
+		fan_manual = false;
+		msleep(1);
+	}
+	if (!fan_manual)
+		fan_renew_at = jiffies + FAN_RENEW_SECONDS * HZ;
+
+	fan_manual = true;
+	mod_delayed_work(system_wq, &fan_watchdog, FAN_WATCHDOG_SECONDS * HZ);
+	ret = ec_update_bits(EC_FAN_MODE, EC_FAN_MODE_BOOST, true);
+	if (!ret)
+		ret = ec_write_reg(EC_PWM_1, val);
+	if (!ret)
+		ret = ec_write_reg(EC_PWM_2, val);
+	return ret;
+}
+
+static void ec_release_fan(const char *reason)
+{
+	mutex_lock(&ec_lock);
+	if (fan_manual) {
+		pr_info("slayer_ec: %s, fans returned to firmware\n", reason);
+		if (ec_set_fan(0)) {
+			pr_err("slayer_ec: could not release fans, retrying\n");
+			mod_delayed_work(system_wq, &fan_watchdog, HZ);
+		}
+	}
+	mutex_unlock(&ec_lock);
+}
+
+static void fan_watchdog_fn(struct work_struct *work)
+{
+	ec_release_fan("service stopped responding");
+}
+
+static int ec_pm_notify(struct notifier_block *nb, unsigned long event, void *data)
+{
+	bool prepare = event == PM_SUSPEND_PREPARE || event == PM_HIBERNATION_PREPARE;
+
+	mutex_lock(&ec_lock);
+	suspending = prepare;
+	mutex_unlock(&ec_lock);
+	if (prepare)
+		ec_release_fan("suspending");
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block ec_pm_nb = { .notifier_call = ec_pm_notify };
+
+static int ec_fop_open(struct inode *inode, struct file *file)
+{
+	return atomic_cmpxchg(&ec_opened, 0, 1) ? -EBUSY : 0;
+}
+
+static int ec_fop_release(struct inode *inode, struct file *file)
+{
+	ec_release_fan("device closed");
+	atomic_set(&ec_opened, 0);
+	return 0;
+}
+
 static ssize_t ec_fop_read(struct file *file, char __user *buf, size_t count, loff_t *ppos)
 {
 	loff_t pos = *ppos;
@@ -179,7 +296,10 @@ static ssize_t ec_fop_write(struct file *file, const char __user *buf, size_t co
 
 	if (mutex_lock_interruptible(&ec_lock))
 		return -ERESTARTSYS;
-	ret = ec_write_reg(pos, val);
+	if (pos == EC_PWM_1)
+		ret = ec_set_fan(val);
+	else
+		ret = ec_write_reg(pos, val);
 	mutex_unlock(&ec_lock);
 	if (ret)
 		return ret;
@@ -195,6 +315,8 @@ static loff_t ec_fop_llseek(struct file *file, loff_t off, int whence)
 
 static const struct file_operations ec_fops = {
 	.owner = THIS_MODULE,
+	.open = ec_fop_open,
+	.release = ec_fop_release,
 	.read = ec_fop_read,
 	.write = ec_fop_write,
 	.llseek = ec_fop_llseek,
@@ -242,15 +364,21 @@ static int __init slayer_ec_init(void)
 		goto err_put;
 
 	if (!wmi_has_guid(EC_WMI_GUID))
-		pr_warn("slayer_ec: WMI mailbox missing, no fan control\n");
+		pr_warn("slayer_ec: WMI mailbox missing\n");
+
+	ret = register_pm_notifier(&ec_pm_nb);
+	if (ret)
+		goto err_put;
 
 	ret = misc_register(&ec_misc);
 	if (ret)
-		goto err_put;
+		goto err_pm;
 
 	pr_info("slayer_ec: ready (project 0x%02x)\n", project);
 	return 0;
 
+err_pm:
+	unregister_pm_notifier(&ec_pm_nb);
 err_put:
 	acpi_dev_put(ec_adev);
 	return ret;
@@ -259,6 +387,9 @@ err_put:
 static void __exit slayer_ec_exit(void)
 {
 	misc_deregister(&ec_misc);
+	unregister_pm_notifier(&ec_pm_nb);
+	ec_release_fan("unloading");
+	cancel_delayed_work_sync(&fan_watchdog);
 	acpi_dev_put(ec_adev);
 }
 

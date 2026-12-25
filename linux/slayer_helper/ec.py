@@ -24,8 +24,7 @@ CHARGE_CTRL = 0x07B9
 CHARGE_GATE = 0x07C3
 CHARGE_GATE_OPEN = 4
 CHARGE_STORED = 0x087F
-PWM_1 = 0x1804
-PWM_2 = 0x1809
+PWM = 0x1804  # modül iki fana birden yazar; 0 = fanı EC'ye geri ver
 PWM_MAX = 200
 PWM_FLOOR = 30
 
@@ -84,10 +83,11 @@ class EC:
         return bool(self.read(AP_OEM) & AP_OEM_FAN_ABNORMAL)
 
     def set_pwm(self, pwm):
-        pwm = max(PWM_FLOOR, min(PWM_MAX, pwm))
-        with self._lock:
-            self.write(PWM_1, pwm)
-            self.write(PWM_2, pwm)
+        """Fanı sürer. 10 sn yenilenmezse modül fanı EC'ye geri verir."""
+        self.write(PWM, max(PWM_FLOOR, min(PWM_MAX, pwm)))
+
+    def release_fan(self):
+        self.write(PWM, 0)
 
     # --- klavye ---
 

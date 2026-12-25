@@ -32,7 +32,7 @@ Anime Matrix, Aura, ASUS fare/klavye, Ally ve Ryzen bölümleri bu bilgisayarda 
 ## Güvenlik
 
 - Modül yalnızca bu modelde yüklenir ve yalnızca doğrulanmış EC adreslerine, sınırlı değerler yazar.
-- Fan elle kontrol bitlerine dokunulmaz. Servis durursa EC yaklaşık 30 saniye içinde fanı kendisi yönetir.
+- Servis kapanır, çöker ya da 10 saniye yanıt vermezse ve uykuya geçerken modül fanı fabrika kontrolüne döndürür.
 - 95 °C ve üzerinde özel eğri ne olursa olsun fan %100 çalışır.
 
 ## Yapı

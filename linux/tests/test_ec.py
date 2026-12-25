@@ -33,7 +33,7 @@ class ECTest(unittest.TestCase):
         with self.assertRaises(OSError):
             missing.read(ec.CPU_TEMP)
         with self.assertRaises(OSError):
-            missing.write(ec.PWM_1, 100)
+            missing.write(ec.PWM, 100)
 
     def test_temperature_fan_rpm_and_fault(self):
         self.dev.write(ec.CPU_TEMP, 68)
@@ -51,18 +51,18 @@ class ECTest(unittest.TestCase):
         self.dev.write(ec.AP_OEM, ec.AP_OEM_FAN_ABNORMAL)
         self.assertTrue(self.dev.fan_fault())
 
-    def test_set_pwm_clamps_and_writes_both(self):
+    def test_set_pwm_clamps_and_writes(self):
         self.dev.set_pwm(5)
-        self.assertEqual(self.dev.read(ec.PWM_1), ec.PWM_FLOOR)
-        self.assertEqual(self.dev.read(ec.PWM_2), ec.PWM_FLOOR)
+        self.assertEqual(self.dev.read(ec.PWM), ec.PWM_FLOOR)
 
         self.dev.set_pwm(250)
-        self.assertEqual(self.dev.read(ec.PWM_1), ec.PWM_MAX)
-        self.assertEqual(self.dev.read(ec.PWM_2), ec.PWM_MAX)
+        self.assertEqual(self.dev.read(ec.PWM), ec.PWM_MAX)
 
         self.dev.set_pwm(123)
-        self.assertEqual(self.dev.read(ec.PWM_1), 123)
-        self.assertEqual(self.dev.read(ec.PWM_2), 123)
+        self.assertEqual(self.dev.read(ec.PWM), 123)
+
+        self.dev.release_fan()
+        self.assertEqual(self.dev.read(ec.PWM), 0)
 
     def test_keyboard_brightness_zero_and_black(self):
         # Diğer bitlerin korunduğunu doğrula

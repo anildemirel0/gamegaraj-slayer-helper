@@ -118,8 +118,17 @@ class Service:
         self.fan_failures = 0
         self.duty = None
         self.errors.pop("fan", None)
-        # Kapalıyken hiçbir şey yazılmaz; EC ~30 sn içinde kendi eğrisine döner.
-        self.runner = curve.CurveRunner(item["curve"]) if item["fan_enabled"] else None
+        if item["fan_enabled"]:
+            self.runner = curve.CurveRunner(item["curve"])  # tick() uygular
+        elif self.runner is not None:
+            self.runner = None
+            self.release_ec_fan()
+
+    def release_ec_fan(self):
+        """Fan yönetimini EC'nin fabrika eğrisine geri verir."""
+        self.duty = None
+        if self.ec_ready:
+            self._guard("fan_release", self.ec.release_fan)
 
     def apply_keyboard(self):
         kbd = self.cfg["keyboard"]
@@ -194,7 +203,8 @@ class Service:
             return
         temps = [t for t in (self.sensors["cpu_temp"], self.sensors["gpu_temp"]) if t is not None]
         if not temps:
-            self.duty = None  # sıcaklık bilinmiyorsa kontrol EC'de kalsın
+            if self.duty is not None:  # sıcaklık bilinmiyorsa kontrol EC'de kalsın
+                self.release_ec_fan()
             return
         try:
             if self.ec.fan_fault():
@@ -214,13 +224,15 @@ class Service:
     def release_fan(self, reason):
         log.error(reason)
         self.runner = None
-        self.duty = None
+        self.release_ec_fan()
         self.errors["fan"] = reason
 
     def stop(self):
-        """Çıkışta güç sınırını geri ver; fanı EC kendiliğinden devralır."""
+        """Çıkışta güç sınırını ve fan yönetimini sisteme geri ver."""
         with self.lock:
-            self.runner = None
+            if self.runner is not None:
+                self.runner = None
+                self.release_ec_fan()
             self.restore_power()
 
     # --- istekler ---

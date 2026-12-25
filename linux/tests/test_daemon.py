@@ -112,28 +112,56 @@ class DaemonTest(unittest.TestCase):
         self.dev.write(ec.GPU_TEMP, 80)
         svc.tick()
         self.assertEqual(svc.duty, 80)
-        self.assertEqual(self.dev.read(ec.PWM_1), 80 * ec.PWM_MAX // 100)
+        self.assertEqual(self.dev.read(ec.PWM), 80 * ec.PWM_MAX // 100)
 
         self.dev.write(ec.CPU_TEMP, 90)
         self.dev.write(ec.GPU_TEMP, 40)
         svc.tick()
         self.assertEqual(svc.duty, 90)
-        self.assertEqual(self.dev.read(ec.PWM_1), 90 * ec.PWM_MAX // 100)
+        self.assertEqual(self.dev.read(ec.PWM), 90 * ec.PWM_MAX // 100)
 
     def test_fan_does_not_write_pwm_without_temps(self):
         self.sys.temp = None
         svc = self._service()
         pts = [[40, 20], [50, 30], [60, 40], [70, 60], [80, 80], [85, 85], [90, 90], [95, 100]]
-        self.dev.write(ec.PWM_1, 77)
-        self.dev.write(ec.PWM_2, 77)
+        self.dev.write(ec.PWM, 77)
         self.dev.write(ec.CPU_TEMP, 0)
         self.dev.write(ec.GPU_TEMP, 0)
 
         svc.handle({"cmd": "set_fan", "mode": "balanced", "enabled": True, "curve": pts})
         svc.tick()
         self.assertIsNone(svc.duty)
-        self.assertEqual(self.dev.read(ec.PWM_1), 77)
-        self.assertEqual(self.dev.read(ec.PWM_2), 77)
+        self.assertEqual(self.dev.read(ec.PWM), 77)
+
+    def test_fan_released_when_disabled_temps_lost_or_stopped(self):
+        svc = self._service()
+        pts = [[40, 20], [50, 30], [60, 40], [70, 60], [80, 80], [85, 85], [90, 90], [95, 100]]
+
+        def drive():
+            self.dev.write(ec.CPU_TEMP, 70)
+            svc.handle({"cmd": "set_fan", "mode": "balanced", "enabled": True, "curve": pts})
+            svc.tick()
+            self.assertEqual(self.dev.read(ec.PWM), 120)
+
+        drive()
+        svc.handle({"cmd": "set_fan", "mode": "balanced", "enabled": False, "curve": pts})
+        self.assertEqual(self.dev.read(ec.PWM), 0)
+
+        drive()
+        self.sys.temp = None
+        self.dev.write(ec.CPU_TEMP, 0)
+        svc.tick()
+        self.assertEqual(self.dev.read(ec.PWM), 0)
+        self.assertIsNotNone(svc.runner)  # sıcaklık gelince sürdürür
+
+        drive()
+        svc.handle({"cmd": "set_mode", "mode": "turbo"})
+        self.assertEqual(self.dev.read(ec.PWM), 0)
+
+        svc.handle({"cmd": "set_mode", "mode": "balanced"})
+        drive()
+        svc.stop()
+        self.assertEqual(self.dev.read(ec.PWM), 0)
 
     def test_fan_abnormal_releases_control(self):
         svc = self._service()
@@ -145,6 +173,7 @@ class DaemonTest(unittest.TestCase):
         svc.tick()
         self.assertIsNone(svc.runner)
         self.assertIsNone(svc.duty)
+        self.assertEqual(self.dev.read(ec.PWM), 0)
         self.assertIn("fan", svc.errors)
 
     def test_fan_releases_after_five_consecutive_write_errors(self):
@@ -169,6 +198,7 @@ class DaemonTest(unittest.TestCase):
             svc.tick()
         self.assertIsNone(svc.runner)
         self.assertIsNone(svc.duty)
+        self.assertEqual(self.dev.read(ec.PWM), 0)
         self.assertIn("fan", svc.errors)
 
     def test_power_limits_restored_on_mode_change_and_stop(self):
