@@ -41,6 +41,7 @@ class Service:
         self.duty = None
         self.sensors = {"cpu_temp": None, "gpu_temp": None, "fan1": None, "fan2": None}
         self.stock_limits = self.sys.get_power_limits()
+        self.limits_changed = False
         self.ac = self.sys.on_ac()
         self.ec_ready = False
         self.gpu_reboot = False
@@ -99,12 +100,18 @@ class Service:
             if self.stock_limits is None:
                 self.errors["power"] = "RAPL güç sınırı bu sistemde yok"
                 return
+            self.limits_changed = True
             self._guard("power", self.sys.set_power_limits,
                         (item["pl1"] * 1_000_000, item["pl2"] * 1_000_000))
-        elif self.stock_limits is not None and self.sys.get_power_limits() != self.stock_limits:
-            self._guard("power", self.sys.set_power_limits, self.stock_limits)
         else:
             self.errors.pop("power", None)
+            self.restore_power()
+
+    def restore_power(self):
+        """Yalnızca kendi değiştirdiğimiz sınırı geri al; thermald'ninkine dokunma."""
+        if self.limits_changed:
+            self._guard("power", self.sys.set_power_limits, self.stock_limits)
+            self.limits_changed = "power" in self.errors
 
     def apply_fan(self):
         item = self.cfg["modes"][self.cfg["mode"]]
@@ -214,8 +221,7 @@ class Service:
         """Çıkışta güç sınırını geri ver; fanı EC kendiliğinden devralır."""
         with self.lock:
             self.runner = None
-            if self.stock_limits is not None and self.sys.get_power_limits() != self.stock_limits:
-                self._guard("power", self.sys.set_power_limits, self.stock_limits)
+            self.restore_power()
 
     # --- istekler ---
 
@@ -323,9 +329,10 @@ class Service:
                 return
             self.gpu_busy = True
             self.sys.set_gpu_mode(mode)
-            self.gpu_mode = mode
-            self.gpu_reboot = True
-            self.errors.pop("gpu", None)
+            with self.lock:
+                self.gpu_mode = mode
+                self.gpu_reboot = True
+                self.errors.pop("gpu", None)
         finally:
             self.gpu_busy = False
             self.gpu_lock.release()

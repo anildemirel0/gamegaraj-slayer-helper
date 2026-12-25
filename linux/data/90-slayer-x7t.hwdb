@@ -1,0 +1,4 @@
+# Slayer X7T-5060: Fn+F5 (scancode e0 78) = touchpad aç/kapat.
+# f21, X11 klavye düzeninde XF86TouchpadToggle tuşudur.
+evdev:atkbd:dmi:bvn*:bvr*:bd*:svnGAMEGARAJ:pnSLAYERX7T-5060:*
+ KEYBOARD_KEY_f8=f21

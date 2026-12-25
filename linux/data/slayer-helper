@@ -1,0 +1,3 @@
+#!/bin/sh
+export PYTHONPATH=/usr/local/lib/slayer-helper
+exec /usr/bin/python3 -m slayer_helper "$@"

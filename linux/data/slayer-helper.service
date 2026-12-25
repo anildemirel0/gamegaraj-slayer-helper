@@ -1,0 +1,17 @@
+[Unit]
+Description=Slayer Helper donanım servisi
+After=power-profiles-daemon.service systemd-modules-load.service
+Wants=power-profiles-daemon.service
+
+[Service]
+Environment=PYTHONPATH=/usr/local/lib/slayer-helper
+ExecStart=/usr/bin/python3 -m slayer_helper.daemon --group sudo
+RuntimeDirectory=slayer-helper
+StateDirectory=slayer-helper
+Restart=on-failure
+RestartSec=3
+# prime-select initramfs üretirken servis yeniden başlatılırsa yarıda kesilmesin
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target
