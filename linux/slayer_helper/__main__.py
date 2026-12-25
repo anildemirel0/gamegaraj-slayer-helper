@@ -40,7 +40,7 @@ def main(argv=None):
     group.add_argument("--mode", metavar="MOD", help="performans modunu değiştir")
     group.add_argument("--cycle-mode", action="store_true", help="sonraki performans moduna geç")
     group.add_argument("--status", action="store_true", help="durumu JSON olarak yazdır")
-    group.add_argument("--key", action="store_true", help="Fn+F5'e atanmış eylemi çalıştır")
+    group.add_argument("--key", action="store_true", help="Süper+F5'e atanmış eylemi çalıştır")
     args = parser.parse_args(argv)
 
     if args.key:

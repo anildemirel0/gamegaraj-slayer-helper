@@ -157,6 +157,11 @@ class SlayerApp(Gtk.Application):
             act.connect("activate", handler)
             self.add_action(act)
 
+        try:
+            desktop.bind_key(self.prefs["fnf5"])
+        except RuntimeError:
+            pass  # Cinnamon değil; Ek Ayarlar'da seçilince hata gösterilir
+
         self._build_window()
         if self._has_tray:
             self._build_tray()

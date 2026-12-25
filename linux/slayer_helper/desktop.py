@@ -1,4 +1,4 @@
-"""Kullanıcı oturumuna ait ayarlar ve Fn+F5 eylemleri (root gerekmez)."""
+"""Kullanıcı oturumuna ait ayarlar ve Süper+F5 eylemleri (root gerekmez)."""
 
 import json
 import os
@@ -47,7 +47,8 @@ _MEDIA = _KEYS + ".media-keys"
 _CUSTOM = _KEYS + ".custom-keybinding"
 _CUSTOM_ID = "slayer-fnf5"
 _CUSTOM_PATH = f"/org/cinnamon/desktop/keybindings/custom-keybindings/{_CUSTOM_ID}/"
-_KEY = "XF86TouchpadToggle"
+# Fn+F5 kullanılamaz: klavye denetleyicisi Fn basılıyken F5'i hiçbir kanala iletmiyor.
+_KEY = "<Super>F5"
 _POWER = "org.cinnamon.settings-daemon.plugins.power"
 _LID = "lid-close-suspend-with-external-monitor"
 
@@ -84,21 +85,21 @@ def _settings(schema, path=None):
 
 
 def bind_key(action):
-    """Fn+F5'i masaüstüne bağlar. touchpad: Cinnamon'un kendi işlevi."""
+    """Süper+F5'i masaüstüne bağlar. touchpad: Cinnamon'un kendi işlevi."""
     media, keys = _settings(_MEDIA), _settings(_KEYS)
     if media is None or keys is None:
         raise RuntimeError("Tuş ataması yalnızca Cinnamon masaüstünde çalışır")
     toggle = [k for k in media.get_strv("touchpad-toggle") if k != _KEY]
     custom = [k for k in keys.get_strv("custom-list") if k != _CUSTOM_ID]
     if action == "touchpad":
-        media.set_strv("touchpad-toggle", [_KEY] + toggle)
+        media.set_strv("touchpad-toggle", toggle + [_KEY])
         if len(custom) != len(keys.get_strv("custom-list")):
             keys.set_strv("custom-list", custom)
             _settings(_CUSTOM, _CUSTOM_PATH).set_strv("binding", [])
     else:
         media.set_strv("touchpad-toggle", toggle)
         item = _settings(_CUSTOM, _CUSTOM_PATH)
-        item.set_string("name", "Slayer Helper Fn+F5")
+        item.set_string("name", "Slayer Helper Süper+F5")
         item.set_string("command", "slayer-helper --key")
         item.set_strv("binding", [_KEY])
         keys.set_strv("custom-list", custom + [_CUSTOM_ID])

@@ -35,7 +35,7 @@ install -Dm 644 "$here/data/slayer-helper.svg" /usr/share/icons/hicolor/scalable
 gtk-update-icon-cache -qtf /usr/share/icons/hicolor || true
 install -m 644 "$here/data/slayer-helper.service" /etc/systemd/system/slayer-helper.service
 
-echo "==> Fn+F5 tuşu"
+echo "==> Fn tuşu"
 install -Dm 644 "$here/data/90-slayer-x7t.hwdb" /etc/udev/hwdb.d/90-slayer-x7t.hwdb
 systemd-hwdb update
 udevadm trigger --subsystem-match=input --action=change

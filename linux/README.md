@@ -27,7 +27,7 @@ Kaldırmak için: `sudo ./uninstall.sh`
 | CPU Artışı | `intel_pstate/no_turbo` |
 | FN-Lock, klavye ışığı zaman aşımı | `slayer_ec` modülü (EC) |
 | Ekran yenileme hızı | `xrandr` |
-| Fn+F5 (touchpad ya da seçilen eylem) | udev hwdb + Cinnamon kısayolu |
+| Süper+F5 (touchpad ya da seçilen eylem) | Cinnamon kısayolu; Fn+F5'i donanım iletmiyor |
 | Yer paylaşımı | GTK penceresi; FPS göstermez |
 
 Komut satırı: `slayer-helper --mode turbo`, `slayer-helper --cycle-mode`, `slayer-helper --status`. Mod değiştirme tuşu için Klavye > Kısayollar bölümüne `slayer-helper --cycle-mode` ekle.
