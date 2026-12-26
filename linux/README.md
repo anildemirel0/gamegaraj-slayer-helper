@@ -1,79 +1,81 @@
 # Slayer Helper (Linux)
 
-G-Helper'ın GameGaraj Slayer X7T-5060 uyarlamasının Linux sürümü. Linux Mint 22.3 (Cinnamon, X11) için hazırlandı.
+**English** | [Türkçe](README.tr.md)
+
+The Linux version of the G-Helper port for the GameGaraj Slayer X7T-5060. Made for Linux Mint 22.3 (Cinnamon, X11). The app and its installer are currently in Turkish only.
 
 > [!WARNING]
-> **Dikkat:** Yalnızca Slayer X7T-5060 modelinde denendi. Başka modelde çalıştırmayın; program bunu kendisi engellemez ve donanım ayarlarını değiştirir. Garanti yoktur.
+> **Caution:** Only tested on the Slayer X7T-5060. Do not run it on other models; the program does not block this itself, and it changes hardware settings. There is no warranty.
 
-Fan, klavye ışığı ve şarj sınırı Uniwill/Tongfang tabanlı bilgisayarlarda ve ASUS dizüstülerde çalışabilir. **ASUS ve AMD desteği gerçek bir bilgisayarda henüz denenmedi.** Kurulum `apt` kullanan dağıtımlar (Linux Mint, Ubuntu, Debian) için yazıldı.
+Fan control, the keyboard backlight and the charge limit may work on Uniwill/Tongfang-based computers and on ASUS laptops. **ASUS and AMD support has not been tested on a real computer yet.** The installer is written for distributions that use `apt` (Linux Mint, Ubuntu, Debian).
 
-## Kurulum
+## Installation
 
 ```bash
 cd linux
 sudo ./install.sh
 ```
 
-Secure Boot açıksa kurulum bir parola belirlemeni ister. Bilgisayarı yeniden başlat, mavi **MOK management** ekranında `Enroll MOK -> Continue -> Yes -> parola -> Reboot` seç. Bu adım NVIDIA sürücüsünün yüklenmesi için de gereklidir.
+If Secure Boot is on, the installer asks you to set a password. Restart the computer and, on the blue **MOK management** screen, choose `Enroll MOK -> Continue -> Yes -> password -> Reboot`. The NVIDIA driver also needs this step in order to load.
 
-Kaldırmak için: `sudo ./uninstall.sh`
+To uninstall: `sudo ./uninstall.sh`
 
-## Özellikler
+## Features
 
-| Özellik | Linux'ta nasıl çalışıyor |
+| Feature | How it works on Linux |
 |---|---|
-| Sessiz / Dengeli / Turbo | power-profiles-daemon |
-| Fan eğrisi, fan devri, sıcaklık | `slayer_ec` modülü (EC); eğri fareyle ya da ok tuşlarıyla ayarlanır |
-| CPU güç sınırı (PL1/PL2) | Intel RAPL |
-| Şarj sınırı, klavye rengi ve parlaklığı | `slayer_ec` modülü (EC) |
-| Eco / Standart / Ultimate ekran kartı | `prime-select`, yeniden başlatma gerekir |
-| dGPU boşta uyusun (İyileştirilmiş) / hep açık (Standart) | PCI runtime PM |
-| GPU frekans ayarı | NVML |
-| CPU Artışı | `intel_pstate/no_turbo`, AMD'de `cpufreq/boost` |
-| FN-Lock, klavye ışığı zaman aşımı | `slayer_ec` modülü (EC) |
-| Ekran yenileme hızı | `xrandr` |
-| Fn+F5 (touchpad ya da seçilen eylem) | `slayer_ec` modülü ve Cinnamon kısayolu; Win+F5 de çalışır |
-| Yer paylaşımı | GTK penceresi, dört köşeden biri; FPS göstermez |
-| Mod komutu | Moda geçince kendi komutun, senin yetkinle çalışır (uygulama açıkken) |
-| Termal kayıt ve rapor | CSV dosyası |
+| Silent / Balanced / Turbo | power-profiles-daemon |
+| Fan curve, fan speed, temperature | `slayer_ec` module (EC); the curve is edited with the mouse or the arrow keys |
+| CPU power limits (PL1/PL2) | Intel RAPL |
+| Charge limit, keyboard color and brightness | `slayer_ec` module (EC) |
+| Eco / Standard / Ultimate graphics | `prime-select`, requires a restart |
+| dGPU sleeps when idle (Optimized) / always on (Standard) | PCI runtime PM |
+| GPU clock tuning | NVML |
+| CPU boost | `intel_pstate/no_turbo`, on AMD `cpufreq/boost` |
+| FN-Lock, keyboard backlight timeout | `slayer_ec` module (EC) |
+| Display refresh rate | `xrandr` |
+| Fn+F5 (touchpad or an action you choose) | `slayer_ec` module and a Cinnamon shortcut; Win+F5 works too |
+| Overlay | GTK window in any of the four corners; does not show FPS |
+| Mode command | Your own command, run with your user's permissions when a mode is selected (while the app is open) |
+| Thermal log and report | CSV file |
 
-Komut satırı: `slayer-helper --mode turbo`, `slayer-helper --cycle-mode`, `slayer-helper --status`. Mod değiştirme tuşu için Klavye > Kısayollar bölümüne `slayer-helper --cycle-mode` ekle.
+Command line: `slayer-helper --mode turbo`, `slayer-helper --cycle-mode`, `slayer-helper --status`. For a mode-switching key, add `slayer-helper --cycle-mode` under Keyboard > Shortcuts.
 
-Windows'a özgü olduğu için taşınmayanlar: Hazırda Bekleme süresi (bu sistemde takas alanı yok), Eko'ya geçerken uygulama kapatma (geçiş zaten yeniden başlatma ister), GameGaraj servisini durdurma.
+Not ported because they are specific to Windows: the hibernation timer (the test system has no swap space), closing apps when switching to Eco (the switch requires a restart anyway) and stopping the GameGaraj service.
 
-Anime Matrix, Aura, ASUS fare/klavye, Ally ve Ryzen bölümleri bu bilgisayarda bulunmayan donanımlar için olduğundan taşınmadı.
+The Anime Matrix, Aura, ASUS mouse/keyboard, Ally and Ryzen sections were not ported because they are for hardware this laptop does not have.
 
 ## ASUS
 
-ASUS'ta kendi modülümüz yerine Linux çekirdeğinin `asus-wmi` sürücüsü kullanılır; Secure Boot için ek adım gerekmez.
+On ASUS, the Linux kernel's `asus-wmi` driver is used instead of our own module, so Secure Boot needs no extra step.
 
-- **Fan eğrisi:** ROG/TUF gibi özel eğriyi destekleyen modellerde. Eğriyi bilgisayarın kendisi yürütür ve son nokta her zaman en geç 95 °C'de %100'dür. Histerezis ayarı burada kullanılmaz.
-- **Klavye parlaklığı ve şarj sınırı:** sürücünün desteklediği modellerde. Bazı modeller yalnızca %60, %80 ve %100 sınırını kabul eder.
-- **Klavye rengi:** yalnızca `kbd_rgb_mode` sunan modellerde (çoğunlukla TUF). USB üzerinden yönetilen ROG Aura klavyelerin rengi değişmez.
-- `asusctl` ya da ROG Control Center kuruluysa ikisi aynı ayarları yönetir; yalnızca birini kullan.
+- **Fan curve:** on models that support custom curves, such as ROG/TUF. The computer itself runs the curve, and the last point is always 100% at 95 °C or below. The hysteresis setting is not used here.
+- **Keyboard brightness and charge limit:** on models the driver supports. Some models only accept limits of 60%, 80% and 100%.
+- **Keyboard color:** only on models that provide `kbd_rgb_mode` (mostly TUF). The color of ROG Aura keyboards controlled over USB does not change.
+- If `asusctl` or ROG Control Center is installed, both manage the same settings; use only one of them.
 
-Bilgisayarın desteklemediği özellikler pencerede soluk görünür ve altta yazılır.
+Features the computer does not support appear dimmed and are listed at the bottom of the window.
 
-## AMD işlemciler
+## AMD processors
 
-Sıcaklık (`k10temp`), performans modları ve CPU Artışı desteklenir. CPU güç sınırı (PL1/PL2) yalnızca Intel'de çalışır.
+Temperature (`k10temp`), performance modes and CPU boost are supported. CPU power limits (PL1/PL2) only work on Intel.
 
-## Arka plan kullanımı
+## Background use
 
-Pencere kapalıyken arayüz ve servis birlikte bir çekirdeğin yaklaşık %0,05'ini kullanır. Özel fan eğrisi ya da yer paylaşımı açıkken biraz artar.
+With the window closed, the interface and the service together use about 0.05% of one core. This rises slightly when a custom fan curve or the overlay is on.
 
-## Güvenlik
+## Safety
 
-- Modül yalnızca Slayer X7T-5060'ta doğrulanmış EC adreslerine, sınırlı değerler yazar. Başka modelde bu adreslerin anlamı farklı olabilir.
-- Servis kapanır, çöker ya da 10 saniye yanıt vermezse ve uykuya geçerken modül fanı fabrika kontrolüne döndürür.
-- 95 °C ve üzerinde özel eğri ne olursa olsun fan %100 çalışır.
+- The module only writes limited values to EC addresses verified on the Slayer X7T-5060. These addresses may mean something else on other models.
+- If the service stops, crashes or does not respond for 10 seconds, and when the computer goes to sleep, the module returns the fans to factory control.
+- At 95 °C and above, the fans run at 100% whatever the custom curve says.
 
-## Yapı
+## Layout
 
-- `kernel/`: `/dev/slayer_ec` çekirdek modülü (DKMS)
-- `slayer_helper/daemon.py`: root servis, Unix soketi üzerinden JSON
-- `slayer_helper/gui.py`, `fans.py`, `extra.py`: ana pencere, Fanlar ve Güç, Ek Ayarlar
-- `slayer_helper/widgets.py`: orijinal G-Helper görünümü (renk, düğme, kaydırıcı)
+- `kernel/`: the `/dev/slayer_ec` kernel module (DKMS)
+- `slayer_helper/daemon.py`: root service, JSON over a Unix socket
+- `slayer_helper/gui.py`, `fans.py`, `extra.py`: main window, Fans and Power, Extra Settings
+- `slayer_helper/widgets.py`: the original G-Helper look (colors, buttons, sliders)
 - `tests/`: `python3 -m unittest discover -s tests`
 
-Günlük: `journalctl -u slayer-helper`
+Log: `journalctl -u slayer-helper`
