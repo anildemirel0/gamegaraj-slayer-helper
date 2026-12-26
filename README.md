@@ -56,6 +56,8 @@ Windows 11 (64 bit), [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.co
 
 ## Linux kurulumu
 
+Slayer dışında ASUS dizüstüler ve AMD işlemciler için de destek vardır, ama bunlar gerçek bilgisayarda henüz denenmedi. Ayrıntılar: [linux/README.md](linux/README.md#asus)
+
 **Yalnızca Linux Mint 22.3'te (Cinnamon, X11) çalıştırıldı ve denendi.** Diğer Linux dağıtımlarında ve masaüstlerinde denenmedi, çalışıp çalışmayacağı bilinmiyor.
 
 ```bash
@@ -98,7 +100,7 @@ Bu modelde otomatik güncelleme kapalıdır: orijinal G-Helper sürümleri Slaye
 ## Henüz denenmeyenler
 
 - **Windows:** şarjın %80'de durması, şarj sınırı %100 iken Fn+F5, uzun süreli yük altında fanlar.
-- **Linux:** Linux Mint dışındaki dağıtımlar, Eko ve Ultimate geçişi, şarjın %80'de durması.
+- **Linux:** ASUS dizüstüler, AMD işlemciler, Linux Mint dışındaki dağıtımlar, Eko ve Ultimate geçişi, şarjın %80'de durması.
 
 ## Teşekkür ve lisans
 

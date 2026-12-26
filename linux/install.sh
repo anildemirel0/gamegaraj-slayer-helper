@@ -15,17 +15,49 @@ MSG
     sleep 10
 fi
 
+uniwill=0
+if compgen -G '/sys/bus/acpi/devices/INOU0000:*' >/dev/null; then uniwill=1; fi
+vendor="$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || true)"
+
 here="$(cd "$(dirname "$0")" && pwd)"
 lib=/usr/local/lib/slayer-helper
 version=1.0.0
 src="/usr/src/slayer-ec-$version"
 mok=/var/lib/shim-signed/mok/MOK.der
 
+# Uniwill denetleyicisi için kendi çekirdek modülümüz
+install_module() {
+    install -d "$src"
+    install -m 644 "$here"/kernel/{slayer_ec.c,Makefile,dkms.conf} "$src/"
+    dkms add -m slayer-ec -v "$version"
+    dkms install -m slayer-ec -v "$version" -k "$(uname -r)" --force
+    echo slayer_ec > /etc/modules-load.d/slayer-ec.conf
+
+    sb_state="$(mokutil --sb-state 2>&1 || true)"
+    key_state="$(mokutil --test-key "$mok" 2>&1 || true)"
+    if modprobe slayer_ec; then
+        echo "    modül yüklendi"
+    elif [[ $sb_state == *"SecureBoot enabled"* && $key_state == *"is not enrolled"* ]]; then
+        reboot_needed=1
+        cat <<'MSG'
+
+    Secure Boot açık ve modül imza anahtarı bilgisayara tanıtılmamış.
+    (NVIDIA sürücüsü de aynı nedenle çalışmıyor olabilir.)
+    Şimdi TEK KULLANIMLIK bir parola belirle; yeniden başlatınca sorulacak.
+
+MSG
+        mokutil --import "$mok" || echo "    UYARI: anahtar isteği oluşturulamadı; 'sudo mokutil --import $mok' ile yinele." >&2
+    else
+        echo "    UYARI: modül yüklenemedi. Ayrıntı: sudo dmesg | tail" >&2
+    fi
+}
+
 echo "==> Bağımlılıklar"
 need=()
-for pkg in dkms mokutil python3-gi python3-gi-cairo gir1.2-gtk-3.0 \
-           gir1.2-ayatanaappindicator3-0.1 power-profiles-daemon x11-xserver-utils \
-           "linux-headers-$(uname -r)"; do
+pkgs=(python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1 \
+      power-profiles-daemon x11-xserver-utils)
+if ((uniwill)); then pkgs+=(dkms mokutil "linux-headers-$(uname -r)"); fi
+for pkg in "${pkgs[@]}"; do
     dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'ok installed' || need+=("$pkg")
 done
 if ((${#need[@]})); then apt-get install -y "${need[@]}"; fi
@@ -52,32 +84,14 @@ modprobe -r slayer_ec 2>/dev/null || true
 if [[ -n "$(dkms status -m slayer-ec -v "$version" 2>/dev/null)" ]]; then
     dkms remove -m slayer-ec -v "$version" --all
 fi
-rm -rf "$src"
-install -d "$src"
-install -m 644 "$here"/kernel/{slayer_ec.c,Makefile,dkms.conf} "$src/"
-dkms add -m slayer-ec -v "$version"
-dkms install -m slayer-ec -v "$version" -k "$(uname -r)" --force
-echo slayer_ec > /etc/modules-load.d/slayer-ec.conf
-
+rm -rf "$src" /etc/modules-load.d/slayer-ec.conf
 reboot_needed=0
-sb_state="$(mokutil --sb-state 2>&1 || true)"
-key_state="$(mokutil --test-key "$mok" 2>&1 || true)"
-if modprobe slayer_ec; then
-    echo "    modül yüklendi"
-elif ! compgen -G '/sys/bus/acpi/devices/INOU0000:*' >/dev/null; then
-    echo "    UYARI: bu bilgisayarda Uniwill denetleyicisi yok; fan, klavye ve şarj sınırı çalışmaz." >&2
-elif [[ $sb_state == *"SecureBoot enabled"* && $key_state == *"is not enrolled"* ]]; then
-    reboot_needed=1
-    cat <<'MSG'
-
-    Secure Boot açık ve modül imza anahtarı bilgisayara tanıtılmamış.
-    (NVIDIA sürücüsü de aynı nedenle çalışmıyor olabilir.)
-    Şimdi TEK KULLANIMLIK bir parola belirle; yeniden başlatınca sorulacak.
-
-MSG
-    mokutil --import "$mok" || echo "    UYARI: anahtar isteği oluşturulamadı; 'sudo mokutil --import $mok' ile yinele." >&2
+if ((uniwill)); then
+    install_module
+elif [[ ${vendor^^} == ASUS* ]]; then
+    echo "    gerekmiyor: ASUS için çekirdeğin kendi sürücüsü kullanılacak"
 else
-    echo "    UYARI: modül yüklenemedi. Ayrıntı: sudo dmesg | tail" >&2
+    echo "    UYARI: Uniwill ya da ASUS donanımı yok; fan, klavye ve şarj sınırı çalışmaz." >&2
 fi
 
 systemctl daemon-reload

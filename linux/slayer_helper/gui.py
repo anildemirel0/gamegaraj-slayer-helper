@@ -73,6 +73,12 @@ SCREEN_TIPS = {
     "low": "Pil tasarrufu için 60Hz yenileme hızı",
     "high": "En düşük gecikme için en yüksek yenileme hızı",
 }
+CAP_LABELS = {
+    "fan_curve": "fan eğrisi",
+    "keyboard": "klavye ışığı",
+    "keyboard_color": "klavye rengi",
+    "charge": "şarj sınırı",
+}
 ERROR_LABELS = {
     "gpu": "Ekran kartı",
     "gpu_auto": "Ekran kartı",
@@ -149,6 +155,11 @@ def _bind_hover(widget, on_enter, on_leave):
     widget.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
     widget.connect("enter-notify-event", lambda *_: on_enter() or False)
     widget.connect("leave-notify-event", lambda *_: on_leave() or False)
+
+
+def has_cap(status, name):
+    """Bilgisayarın donanımı bu özelliği destekliyor mu."""
+    return bool(status and status.get("ec") and (status.get("caps") or {}).get(name, True))
 
 
 def model_name():
@@ -967,8 +978,8 @@ class SlayerApp(Gtk.Application):
     def _update_missing(self, status):
         """Bu bilgisayarda olmayan donanım hata değildir; altta sade bir not olur."""
         missing = []
-        if not status.get("ec_present", True):
-            missing.append("fan, klavye ışığı ve şarj sınırı")
+        if status.get("ec") or not status.get("ec_present", True):  # modül hatası ayrıca yazılır
+            missing += [text for name, text in CAP_LABELS.items() if not has_cap(status, name)]
         if not (status.get("gpu") or {}).get("switchable", True):
             missing.append("ekran kartı modu")
         profiles = status.get("profiles")
@@ -1116,8 +1127,8 @@ class SlayerApp(Gtk.Application):
             if not self.is_locked("fn_lock"):
                 self._fnlock_btn.set_fill(widgets.STANDARD if fn_lock else None)
 
-            self._kbd_combo.set_sensitive(ec_ok)
-            self._kbd_color_btn.set_sensitive(ec_ok)
+            self._kbd_combo.set_sensitive(has_cap(status, "keyboard"))
+            self._kbd_color_btn.set_sensitive(has_cap(status, "keyboard_color"))
             if not self.is_locked("keyboard"):
                 kbd = cfg["keyboard"]
                 brightness = kbd["brightness"]
@@ -1128,8 +1139,8 @@ class SlayerApp(Gtk.Application):
                 self._kbd_color_btn.set_swatch(f"#{r:02X}{g:02X}{b:02X}")
 
             # Pil şarj limiti
-            self._charge_slider.set_sensitive(ec_ok)
-            self._charge_full_btn.set_sensitive(ec_ok)
+            self._charge_slider.set_sensitive(has_cap(status, "charge"))
+            self._charge_full_btn.set_sensitive(has_cap(status, "charge"))
             if not self.is_locked("charge") and not self._charge_slider.dragging:
                 limit = cfg["charge_limit"]
                 self._charge_slider.set_value(limit)
@@ -1164,7 +1175,7 @@ class SlayerApp(Gtk.Application):
         dialog = Gtk.AboutDialog(transient_for=self.window, modal=True)
         dialog.set_program_name("Slayer Helper")
         dialog.set_version(self.status.get("version", VERSION) if self.status else VERSION)
-        dialog.set_comments("G-Helper'ın Slayer X7T-5060 Linux uyarlaması")
+        dialog.set_comments("G-Helper'ın GameGaraj Slayer ve ASUS için Linux uyarlaması")
         dialog.set_website("https://github.com/seerge/g-helper")
         dialog.set_website_label("https://github.com/seerge/g-helper")
         dialog.set_logo_icon_name(ICON_NAME)
@@ -1298,7 +1309,7 @@ class SlayerApp(Gtk.Application):
         self.send("keyboard", "set_keyboard", color=list(kbd["color"]), brightness=brightness)
 
     def _on_kbd_color_clicked(self):
-        if self.status is None or not self.status.get("ec"):
+        if not has_cap(self.status, "keyboard_color"):
             return
         kbd = self.status["config"]["keyboard"]
         dialog = Gtk.ColorChooserDialog(title="Klavye rengi", transient_for=self.window)
@@ -1335,7 +1346,7 @@ class SlayerApp(Gtk.Application):
         self.send("charge", "set_charge_limit", limit=value)
 
     def _on_charge_full_clicked(self):
-        if self.status is None or not self.status.get("ec"):
+        if not has_cap(self.status, "charge"):
             return
         enabled = not bool(self.status.get("charge_full"))
         self._charge_full_btn.set_active(enabled)
@@ -1434,7 +1445,7 @@ class SlayerApp(Gtk.Application):
     # --- klavye boşta zaman aşımı ---
 
     def _idle_timeout_setting(self):
-        if self.status is None or not self.status.get("ec"):
+        if not has_cap(self.status, "keyboard"):
             return 0
         if not self.status["config"]["keyboard"].get("managed"):
             return 0

@@ -8,6 +8,7 @@ import subprocess
 
 RAPL = "/sys/class/powercap/intel-rapl:0"
 NO_TURBO = "/sys/devices/system/cpu/intel_pstate/no_turbo"
+CPUFREQ = "/sys/devices/system/cpu/cpufreq"
 ASPM = "/sys/module/pcie_aspm/parameters/policy"
 NV_SERVICE = "nvidia-persistenced.service"
 NVIDIA_PCI_VENDOR = "0x10de"
@@ -67,9 +68,17 @@ def write(path, value):
 
 
 def set_boost(enabled):
-    value = "0" if enabled else "1"
-    if read_text(NO_TURBO) != value:
-        write(NO_TURBO, value)
+    """Intel'de no_turbo, AMD'de cpufreq/boost (eski sürücülerde çekirdek başına)."""
+    if os.path.exists(NO_TURBO):
+        paths, value = [NO_TURBO], "0" if enabled else "1"
+    else:
+        paths = glob.glob(CPUFREQ + "/boost") or glob.glob(CPUFREQ + "/policy*/boost")
+        value = "1" if enabled else "0"
+    if not paths:
+        raise RuntimeError("bu işlemcide açılıp kapatılamıyor")
+    for path in paths:
+        if read_text(path) != value:
+            write(path, value)
 
 
 def set_aspm(policy):

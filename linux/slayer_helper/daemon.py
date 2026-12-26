@@ -16,7 +16,7 @@ import socketserver
 import threading
 import time
 
-from . import VERSION, config, curve, nvidia, system
+from . import VERSION, asus, config, curve, nvidia, system
 from .ec import CPU_TEMP, DEVICE, EC, GPU_TEMP, MAIN_FAN_RPM, PWM_MAX, SECOND_FAN_RPM
 
 SOCKET = "/run/slayer-helper/daemon.sock"
@@ -44,6 +44,7 @@ class Service:
         self.errors = {}
         self.runner = None
         self.fan_failures = 0
+        self.native_fan = False
         self.duty = None
         self.sensors = {"cpu_temp": None, "gpu_temp": None, "fan1": None, "fan2": None,
                         "cpu_watts": None}
@@ -233,12 +234,36 @@ class Service:
         self.fan_failures = 0
         self.duty = None
         self.errors.pop("fan", None)
-        if item["fan_enabled"]:
+        if self.ec.native_curve:
+            if item["fan_enabled"]:
+                self.sync_native_fan(force=True)
+            elif self.native_fan:
+                self.native_fan = False
+                self.release_ec_fan()
+        elif item["fan_enabled"]:
             self.runner = curve.CurveRunner(  # tick() uygular
                 item["curve"], item["hyst_up"], item["hyst_down"])
         elif self.runner is not None:
             self.runner = None
             self.release_ec_fan()
+
+    def sync_native_fan(self, force=False):
+        """Eğriyi bilgisayarın kendisi yürütür; Fn tuşuyla mod değişince silinir, geri yaz."""
+        item = self.current()
+        if (not self.ec.native_curve or not self.has("fan_curve") or not item["fan_enabled"]
+                or self.fan_failures >= MAX_FAN_FAILURES):
+            return
+
+        def sync():
+            if force or not self.ec.curve_active():
+                self.ec.set_curve(item["curve"])
+
+        self._guard("fan", sync)
+        self.native_fan = "fan" not in self.errors
+        self.fan_failures = 0 if self.native_fan else self.fan_failures + 1
+
+    def has(self, name):
+        return self.ec_ready and self.ec.caps[name]
 
     def release_ec_fan(self):
         """Fan yönetimini EC'nin fabrika eğrisine geri verir."""
@@ -249,11 +274,11 @@ class Service:
     def apply_keyboard(self):
         kbd = self.cfg["keyboard"]
         self.kbd_saved = None
-        if kbd["managed"] and self.ec_ready:
+        if kbd["managed"] and self.has("keyboard"):
             self._guard("keyboard", self.ec.set_keyboard, kbd["color"], kbd["brightness"])
 
     def apply_fn_lock(self):
-        if self.ec_ready and self.cfg["fn_lock"] is not None:
+        if self.has("fn_lock") and self.cfg["fn_lock"] is not None:
             self._guard("fn_lock", self.ec.set_fn_lock, self.cfg["fn_lock"])
 
     def effective_charge_limit(self):
@@ -261,7 +286,7 @@ class Service:
 
     def check_charge(self, force=False):
         """Şarj kapısı uçucu bellekte; EC sıfırlanınca yeniden yazılır."""
-        if not self.ec_ready:
+        if not self.has("charge"):
             return
         limit = self.effective_charge_limit()
 
@@ -311,6 +336,7 @@ class Service:
                     self.apply_mode()
                     self.save()
 
+            self.sync_native_fan()
             if sensors or self.runner is not None:
                 self.read_sensors()
                 self.sync_fn_lock()
@@ -385,8 +411,9 @@ class Service:
     def stop(self):
         """Çıkışta güç sınırını ve fan yönetimini sisteme geri ver."""
         with self.lock:
-            if self.runner is not None:
+            if self.runner is not None or self.native_fan:
                 self.runner = None
+                self.native_fan = False
                 self.release_ec_fan()
             self.restore_power()
             if self.boost_changed:
@@ -407,10 +434,11 @@ class Service:
                 "version": VERSION,
                 "ec": self.ec_ready,
                 "ec_present": self.ec_ready or self.sys.ec_present(),
+                "caps": self.ec.caps if self.ec_ready else {},
                 "profiles": self.profiles,
                 "ac": self.ac,
                 "sensors": dict(self.sensors),
-                "fan_active": self.runner is not None and self.duty is not None,
+                "fan_active": self.native_fan or (self.runner is not None and self.duty is not None),
                 "duty": self.duty,
                 "fn_lock": self.fn_lock,
                 "charge_full": self.charge_full,
@@ -568,7 +596,7 @@ class Service:
     def set_keyboard_idle(self, req):
         """Boşta kalınca klavye ışığını ayarlara dokunmadan kapatır, dönünce açar."""
         idle = config.boolean(req.get("idle"), "Klavye")
-        if not self.ec_ready:
+        if not self.has("keyboard"):
             return
         if idle and self.kbd_saved is None:
             self.kbd_saved = self._guard("keyboard", self.ec.keyboard_off)
@@ -655,6 +683,11 @@ class Server(socketserver.ThreadingUnixStreamServer):
             os.chmod(path, 0o660)
 
 
+def pick_device(path):
+    """Uniwill için kendi modülümüz, ASUS için çekirdeğin asus-wmi sürücüsü."""
+    return asus.Asus() if asus.is_asus() and not system.ec_present() else EC(path)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Slayer Helper donanım servisi")
     parser.add_argument("--socket", default=SOCKET)
@@ -665,7 +698,7 @@ def main():
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-    service = Service(EC(args.device), args.state, runtime_path=args.runtime)
+    service = Service(pick_device(args.device), args.state, runtime_path=args.runtime)
     service.start()
     server = Server(args.socket, args.group, service)
     threading.Thread(target=server.serve_forever, daemon=True).start()

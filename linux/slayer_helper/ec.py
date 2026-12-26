@@ -34,6 +34,10 @@ PWM_FLOOR = 30
 class EC:
     """Tek tek register okur/yazar. Donanım hatalarında OSError fırlatır."""
 
+    native_curve = False  # eğriyi servis saniyede bir hesaplar
+    caps = dict.fromkeys(
+        ("fan_curve", "hysteresis", "keyboard", "keyboard_color", "charge", "fn_lock"), True)
+
     def __init__(self, path=DEVICE):
         self.path = path
         self._lock = threading.RLock()

@@ -1,3 +1,3 @@
-"""Slayer Helper: G-Helper'ın GameGaraj Slayer X7T-5060 Linux sürümü."""
+"""Slayer Helper: G-Helper'ın GameGaraj Slayer ve ASUS için Linux sürümü."""
 
-VERSION = "1.2.4"
+VERSION = "1.3.0"

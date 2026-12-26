@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Slayer Helper
-Comment=Slayer X7T-5060 performans, fan, klavye ve pil denetimi
+Comment=Performans, fan, klavye ve pil denetimi
 Exec=slayer-helper
 Icon=slayer-helper
 Terminal=false
