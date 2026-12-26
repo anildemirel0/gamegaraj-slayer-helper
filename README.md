@@ -1,6 +1,6 @@
-# G-Helper: Slayer X7T-5060
+# Slayer Helper: GameGaraj Slayer X7T-5060
 
-[G-Helper](https://github.com/seerge/g-helper)'ın **GameGaraj Slayer X7T-5060** (Uniwill / Tongfang) dizüstü bilgisayarına uyarlanmış hâli. İki sürümü var:
+[G-Helper](https://github.com/seerge/g-helper)'ın **GameGaraj Slayer X7T-5060** (Uniwill / Tongfang) dizüstü bilgisayarı için gayriresmî uyarlaması. İki sürümü var:
 
 | Sürüm | Klasör | Teknoloji |
 |---|---|---|
@@ -30,8 +30,8 @@
 Linux Mint 22.3 (Cinnamon, X11) için hazırlandı.
 
 ```bash
-git clone <depo adresi>
-cd <depo klasörü>/linux
+git clone https://github.com/anildemirel0/gamegaraj-slayer-helper.git
+cd gamegaraj-slayer-helper/linux
 sudo ./install.sh
 ```
 
@@ -45,6 +45,8 @@ Secure Boot, özellik ayrıntıları, komut satırı ve kaldırma için: [linux/
 dotnet publish app/GHelper.sln -c Release -r win-x64 -p:PublishSingleFile=true --no-self-contained
 ```
 
+Çalışması için üreticinin **UWACPIDriver** sürücüsü kurulu olmalıdır. Windows'ta GameGaraj'ın kendi sürücüleriyle gelir; kapalı kaynaklı olduğu için bu depoda yoktur.
+
 Bu modelde otomatik güncelleme kapalıdır: orijinal G-Helper sürümleri Slayer desteği içermez ve bu uyarlamanın üzerine yazardı.
 
 ## Bilinen sınırlar
@@ -56,6 +58,8 @@ Bu modelde otomatik güncelleme kapalıdır: orijinal G-Helper sürümleri Slaye
 
 ## Teşekkür ve lisans
 
-Özgün uygulama [seerge/g-helper](https://github.com/seerge/g-helper), geliştiricisi Serge ve katkıda bulunanlar. Bu depo resmî G-Helper projesiyle bağlantılı değildir; Slayer ile ilgili sorunları lütfen oraya bildirme. Özgün belgeler [`docs/`](docs/) klasöründe.
+Özgün uygulama [seerge/g-helper](https://github.com/seerge/g-helper), geliştiricisi Serge ve katkıda bulunanlar. Özgün projeyi beğendiysen [geliştiricisini destekle](https://g-helper.com/support).
+
+Bu depo resmî G-Helper projesiyle, GameGaraj ile ya da ASUS ile bağlantılı değildir; adlar yalnızca uyumluluğu belirtmek için geçer. Slayer ile ilgili sorunları lütfen G-Helper'a bildirme. Özgün belgeler [`docs/`](docs/) klasöründe.
 
 [GPL-3.0](LICENSE) ile lisanslıdır. `linux/kernel/` içindeki çekirdek modülü GPL-2.0'dır.

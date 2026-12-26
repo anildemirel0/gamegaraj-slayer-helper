@@ -383,3 +383,6 @@ PilYedek/
 .*.cmd
 Module.symvers
 modules.order
+
+# Üreticinin kapalı kaynaklı sürücüsü; dağıtılmaz
+app/DriverBackup/
