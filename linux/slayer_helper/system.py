@@ -2,6 +2,8 @@
 
 import glob
 import os
+import re
+import shutil
 import subprocess
 
 RAPL = "/sys/class/powercap/intel-rapl:0"
@@ -9,6 +11,9 @@ NO_TURBO = "/sys/devices/system/cpu/intel_pstate/no_turbo"
 ASPM = "/sys/module/pcie_aspm/parameters/policy"
 NV_SERVICE = "nvidia-persistenced.service"
 NVIDIA_PCI_VENDOR = "0x10de"
+POWER_SUPPLY = "/sys/class/power_supply"
+EC_ACPI = "/sys/bus/acpi/devices/INOU0000:*"
+CPU_SENSORS = ("coretemp", "k10temp", "zenpower")
 
 
 def read_text(path):
@@ -36,6 +41,16 @@ def run(args, timeout=30):
     if done.returncode:
         raise RuntimeError(f"{args[0]}: {(done.stderr or done.stdout).strip()}")
     return done.stdout.strip()
+
+
+def ec_present():
+    """Uniwill denetleyicisi bu bilgisayarda var mı (modül yüklenmemiş olsa da)."""
+    return bool(glob.glob(EC_ACPI))
+
+
+def power_profiles():
+    """Bu bilgisayarın desteklediği güç profilleri."""
+    return re.findall(r"^[* ] (\S+):$", run(["powerprofilesctl", "list"]), re.M)
 
 
 def power_profile():
@@ -75,12 +90,16 @@ def set_net_wakeup(paths, enabled):
 
 
 def set_nvidia_service(running):
-    run(["systemctl", "start" if running else "stop", NV_SERVICE])
+    try:
+        run(["systemctl", "start" if running else "stop", NV_SERVICE])
+    except RuntimeError as e:
+        if "not loaded" not in str(e) and "not found" not in str(e):
+            raise  # hizmet kurulu değilse yapılacak bir şey yok
 
 
 def energy():
     """İşlemci paketinin toplam enerji sayacı (mikrojul)."""
-    return read_int(f"{RAPL}/energy_uj")
+    return read_int(f"{RAPL}/energy_uj") or None  # sanal makinede hep 0
 
 
 def get_power_limits():
@@ -95,11 +114,28 @@ def set_power_limits(limits):
 
 
 def on_ac():
-    return read_int("/sys/class/power_supply/AC0/online") == 1
+    online = [read_int(path + "online") for path in _supplies("Mains")]
+    if online:
+        return 1 in online
+    base = _battery_path()  # adaptör bildirilmiyorsa pilden anla; pil yoksa hep prizde
+    return base is None or read_text(base + "status") != "Discharging"
+
+
+def _supplies(kind):
+    return [path for path in sorted(glob.glob(f"{POWER_SUPPLY}/*/"))
+            if read_text(path + "type") == kind]
+
+
+def _battery_path():
+    # scope=Device: fare, kulaklık gibi aygıtların pili
+    return next((path for path in _supplies("Battery")
+                 if read_text(path + "scope") != "Device"), None)
 
 
 def battery():
-    base = "/sys/class/power_supply/BAT0/"
+    base = _battery_path()
+    if base is None:
+        return {"percent": None, "status": None, "watts": None, "health": None}
     full = read_int(base + "charge_full") or read_int(base + "energy_full")
     design = read_int(base + "charge_full_design") or read_int(base + "energy_full_design")
     power = read_int(base + "power_now")
@@ -116,9 +152,9 @@ def battery():
 
 
 def cpu_temp():
-    """EC yoksa kullanılan coretemp paket sıcaklığı."""
+    """EC yoksa kullanılan işlemci sıcaklığı (Intel ya da AMD)."""
     for path in glob.glob("/sys/class/hwmon/hwmon*/name"):
-        if read_text(path) == "coretemp":
+        if read_text(path) in CPU_SENSORS:
             value = read_int(os.path.join(os.path.dirname(path), "temp1_input"))
             return None if value is None else value // 1000
     return None
@@ -152,7 +188,14 @@ def nvidia():
     return {"present": False, "driver": False, "power": None}
 
 
+def gpu_switchable():
+    """prime-select yalnızca Ubuntu tabanlı NVIDIA kurulumlarında bulunur."""
+    return shutil.which("prime-select") is not None
+
+
 def gpu_mode():
+    if not gpu_switchable():
+        return None
     mode = run(["prime-select", "query"])
     return mode if mode in ("intel", "on-demand", "nvidia") else None
 

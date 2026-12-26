@@ -12,7 +12,7 @@ body:
     id: model
     attributes:
       label: Bilgisayar modeli ve uygulama sürümü / Laptop model and app version
-      placeholder: Slayer X7T-5060, 1.2.3
+      placeholder: Slayer X7T-5060, 1.2.4
     validations:
       required: true
   - type: textarea

@@ -467,6 +467,11 @@ class SlayerApp(Gtk.Application):
         body.pack_start(self._build_keyboard_section(), False, False, 0)
         body.pack_start(self._build_battery_section(), False, False, 0)
         body.pack_start(self._build_startup_section(), False, False, 0)
+        self._missing_label = widgets.label("", "gh-muted", wrap=True)
+        self._missing_label.set_max_width_chars(1)
+        self._missing_label.set_hexpand(True)
+        self._missing_label.set_no_show_all(True)
+        body.pack_start(self._missing_label, False, False, 0)
         ver_box = Gtk.EventBox()
         ver_box.set_visible_window(False)
         ver_box.set_halign(Gtk.Align.START)
@@ -943,7 +948,7 @@ class SlayerApp(Gtk.Application):
         if self._cmd_error and self._cmd_error not in messages:
             messages.append(self._cmd_error)
         if self.status is not None:
-            if not self.status.get("ec"):
+            if not self.status.get("ec") and self.status.get("ec_present", True):
                 messages.append("EC modülü yüklenmedi")
             for key, text in (self.status.get("errors") or {}).items():
                 messages.append(f"{ERROR_LABELS.get(key, key)}: {text}")
@@ -958,6 +963,19 @@ class SlayerApp(Gtk.Application):
             self._error_box.set_visible(True)
         else:
             self._error_box.set_visible(False)
+
+    def _update_missing(self, status):
+        """Bu bilgisayarda olmayan donanım hata değildir; altta sade bir not olur."""
+        missing = []
+        if not status.get("ec_present", True):
+            missing.append("fan, klavye ışığı ve şarj sınırı")
+        if not (status.get("gpu") or {}).get("switchable", True):
+            missing.append("ekran kartı modu")
+        profiles = status.get("profiles")
+        if profiles and "performance" not in profiles:
+            missing.append("Turbo güç profili (Dengeli kullanılır)")
+        self._missing_label.set_text("Bu bilgisayarda desteklenmiyor: " + ", ".join(missing))
+        self._missing_label.set_visible(bool(missing))
 
     def _refresh_gpu_hint(self):
         self._gpu_hint.set_text(self._gpu_hover_hint or self._gpu_base_hint)
@@ -977,6 +995,7 @@ class SlayerApp(Gtk.Application):
         ac = bool(status.get("ac"))
 
         self._version_label.set_text(f"Sürüm: {status.get('version', VERSION)}")
+        self._update_missing(status)
 
         if not self._kbd_idle_reset_sent and ec_ok:
             self._kbd_idle_reset_sent = True
@@ -1085,10 +1104,11 @@ class SlayerApp(Gtk.Application):
                 for k, item in self._tray_gpu_items.items():
                     if item.get_active() != (k == active_key):
                         item.set_active(k == active_key)
+            gpu_ok = not gpu_busy and gpu.get("switchable", True)
             for btn in self._gpu_buttons.values():
-                btn.set_sensitive(not gpu_busy)
+                btn.set_sensitive(gpu_ok)
             for item in self._tray_gpu_items.values():
-                item.set_sensitive(not gpu_busy)
+                item.set_sensitive(gpu_ok)
 
             # Klavye ve FN-Lock
             fn_lock = status.get("fn_lock")

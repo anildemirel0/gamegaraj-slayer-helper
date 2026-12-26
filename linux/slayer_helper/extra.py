@@ -272,7 +272,9 @@ class ExtraWindow(Gtk.Window):
                 ("net_sleep_off", self._net_sleep_check),
                 ("nv_services", self._nv_services_check),
             ):
-                widget.set_sensitive(True)
+                widget.set_sensitive(name != "nv_services"
+                                     or (status.get("gpu") or {}).get("present", True)
+                                     or bool(cfg.get(name)))
                 if not self.app.is_locked(name):
                     widget.set_active(bool(cfg.get(name, False)))
 

@@ -63,6 +63,7 @@ class Service:
         self.ec_ready = False
         self.gpu_busy = False
         self.gpu_mode = self._guard("gpu", self.sys.gpu_mode)
+        self.profiles = self._guard("profile", self.sys.power_profiles) or []
         self.boot_gpu = self.gpu_mode
         self.runtime_saved = None
         self.load_runtime()
@@ -159,7 +160,10 @@ class Service:
 
     def apply_cpu(self):
         item = self.current()
-        self._guard("profile", self.sys.set_power_profile, item["profile"])
+        profile = item["profile"]
+        if self.profiles and profile not in self.profiles:
+            profile = "balanced"  # her bilgisayarda bulunan tek profil
+        self._guard("profile", self.sys.set_power_profile, profile)
         if not item["boost"] or self.boost_changed:
             self.boost_changed = not item["boost"]
             self._guard("boost", self.sys.set_boost, item["boost"])
@@ -402,6 +406,8 @@ class Service:
             return {
                 "version": VERSION,
                 "ec": self.ec_ready,
+                "ec_present": self.ec_ready or self.sys.ec_present(),
+                "profiles": self.profiles,
                 "ac": self.ac,
                 "sensors": dict(self.sensors),
                 "fan_active": self.runner is not None and self.duty is not None,
@@ -410,6 +416,7 @@ class Service:
                 "charge_full": self.charge_full,
                 "battery": self.sys.battery(),
                 "gpu": {**self.sys.nvidia(), "mode": self.gpu_mode, "busy": self.gpu_busy,
+                        "switchable": self.sys.gpu_switchable(),
                         "reboot_required": self.gpu_reboot},
                 "power_supported": self.stock_limits is not None,
                 "errors": dict(self.errors),

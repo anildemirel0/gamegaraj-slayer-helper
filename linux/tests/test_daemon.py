@@ -25,6 +25,15 @@ class FakeSys:
         self.nv_service = None
         self.percent = 80
 
+    def ec_present(self):
+        return True
+
+    def gpu_switchable(self):
+        return True
+
+    def power_profiles(self):
+        return ["performance", "balanced", "power-saver"]
+
     def power_profile(self):
         return self.profile
 
