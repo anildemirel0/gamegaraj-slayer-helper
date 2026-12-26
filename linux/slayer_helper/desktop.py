@@ -15,9 +15,12 @@ DEFAULTS = {
     "kbd_timeout_ac": 0,       # sn; 0 = kapanmaz
     "kbd_timeout_battery": 60,
     "overlay": False,
+    "overlay_corner": "top-left",
     "fnf5": "touchpad",
     "fnf5_command": "",
+    "mode_commands": {},       # {mod kimliği: komut}
 }
+OVERLAY_CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
 
 # Orijinaldeki listeden bu bilgisayarda karşılığı olan eylemler
 ACTIONS = {
@@ -57,6 +60,7 @@ _LID = "lid-close-suspend-with-external-monitor"
 
 def load():
     prefs = dict(DEFAULTS)
+    prefs["mode_commands"] = {}
     try:
         with open(PATH, encoding="utf-8") as f:
             raw = json.load(f)
@@ -64,12 +68,21 @@ def load():
         return prefs
     if isinstance(raw, dict):
         for key, default in DEFAULTS.items():
-            if type(raw.get(key)) is type(default):
-                prefs[key] = raw[key]
+            val = raw.get(key)
+            if type(val) is type(default):
+                if key == "mode_commands":
+                    prefs[key] = {
+                        k: v for k, v in val.items()
+                        if type(k) is str and type(v) is str
+                    }
+                else:
+                    prefs[key] = val
     if prefs["fnf5"] not in ACTIONS:
         prefs["fnf5"] = "touchpad"
     if prefs["screen_rate"] not in ("", "low", "high"):
         prefs["screen_rate"] = ""
+    if prefs["overlay_corner"] not in OVERLAY_CORNERS:
+        prefs["overlay_corner"] = "top-left"
     return prefs
 
 
@@ -243,6 +256,12 @@ COMMANDS = {
 }
 
 
+def run_command(command):
+    """Kullanıcı komutunu oturum yetkisiyle arka planda çalıştırır."""
+    if command and command.strip():
+        subprocess.Popen(command, shell=True, start_new_session=True)
+
+
 def run_action(action, command=""):
     """Eylemi çalıştırır. ghelper ve overlay arayüzde işlenir (__main__)."""
     from . import client
@@ -263,8 +282,7 @@ def run_action(action, command=""):
     elif action in COMMANDS:
         subprocess.Popen(COMMANDS[action], start_new_session=True)
     elif action == "custom":
-        if command.strip():
-            subprocess.Popen(command, shell=True, start_new_session=True)
+        run_command(command)
     elif action == "play":
         _player("PlayPause")
     elif action in ("brightness_down", "brightness_up"):

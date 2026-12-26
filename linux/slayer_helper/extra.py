@@ -11,6 +11,12 @@ from gi.repository import GLib, Gtk  # noqa: E402
 from . import desktop, widgets  # noqa: E402
 
 WIDTH = 490
+OVERLAY_CORNER_ITEMS = [
+    ("top-left", "Sol üst"),
+    ("top-right", "Sağ üst"),
+    ("bottom-left", "Sol alt"),
+    ("bottom-right", "Sağ alt"),
+]
 
 
 def _wrap_check(text, callback, tooltip=None):
@@ -178,6 +184,13 @@ class ExtraWindow(Gtk.Window):
         self._auto_mode_box.set_no_show_all(True)
         self._auto_mode_box.set_visible(False)
 
+        corner_row = Gtk.Box(spacing=8)
+        corner_row.pack_start(widgets.label("Yer Paylaşımı Konumu"), False, False, 0)
+        self._overlay_corner_combo = widgets.combo(
+            OVERLAY_CORNER_ITEMS, self._on_overlay_corner_changed
+        )
+        corner_row.pack_start(self._overlay_corner_combo, True, True, 0)
+
         for widget in (
             self._aspm_check,
             self._net_sleep_check,
@@ -186,6 +199,7 @@ class ExtraWindow(Gtk.Window):
             self._clamshell_check,
             self._auto_mode_check,
             self._auto_mode_box,
+            corner_row,
         ):
             box.pack_start(widget, False, False, 0)
         root.pack_start(box, False, False, 0)
@@ -223,6 +237,11 @@ class ExtraWindow(Gtk.Window):
             topmost = bool(prefs.get("topmost", False))
             self._topmost_check.set_active(topmost)
             self.set_keep_above(topmost)
+
+            corner = prefs.get("overlay_corner", "top-left")
+            if corner not in desktop.OVERLAY_CORNERS:
+                corner = "top-left"
+            self._overlay_corner_combo.set_active_id(corner)
 
             clamshell_state = desktop.clamshell()
             self._clamshell_check.set_visible(clamshell_state is not None)
@@ -330,6 +349,11 @@ class ExtraWindow(Gtk.Window):
         self.app.set_pref("topmost", active)
         self.app.window.set_keep_above(active)
         self.set_keep_above(active)
+
+    def _on_overlay_corner_changed(self, corner):
+        if self._updating or not corner:
+            return
+        self.app.set_pref("overlay_corner", corner)
 
     def _on_clamshell_toggled(self, btn):
         if self._updating:

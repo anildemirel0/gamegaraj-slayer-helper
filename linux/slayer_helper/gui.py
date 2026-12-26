@@ -316,6 +316,8 @@ class SlayerApp(Gtk.Application):
             self.window.set_keep_above(bool(value))
         elif name in ("kbd_timeout_ac", "kbd_timeout_battery"):
             self._sync_idle_timer()
+        elif name == "overlay_corner" and self._overlay is not None and self._overlay.get_visible():
+            self._overlay._place()
 
     def show_error(self, text):
         self._cmd_error = text
@@ -360,6 +362,7 @@ class SlayerApp(Gtk.Application):
 
     def _toggle_fans(self):
         if self._fans_win is not None and self._fans_win.get_visible():
+            self._fans_win._save_mode_command()
             self._fans_win.hide()
             self._sync_poll_interval()
             return
@@ -778,6 +781,7 @@ class SlayerApp(Gtk.Application):
 
     def _hide_window(self):
         if self._fans_win is not None and self._fans_win.get_visible():
+            self._fans_win._save_mode_command()
             self._fans_win.hide()
         if self._extra_win is not None and self._extra_win.get_visible():
             self._extra_win._save_fnf5_command()
@@ -972,8 +976,19 @@ class SlayerApp(Gtk.Application):
         ac_changed = self._last_ac is not None and ac != self._last_ac
         mode_changed = self._last_mode is not None and mode != self._last_mode
         self._last_mode = mode
+        mode_cmds = self.prefs.get("mode_commands") or {}
+        if any(k not in cfg["modes"] for k in mode_cmds):
+            mode_cmds = {k: v for k, v in mode_cmds.items() if k in cfg["modes"]}
+            self.set_pref("mode_commands", mode_cmds)
         if ac_changed and mode_changed:
             self._idle_pool.submit(desktop.notify, mode_cfg["name"])
+        if mode_changed:
+            cmd = mode_cmds.get(mode, "")
+            if cmd.strip():
+                try:
+                    desktop.run_command(cmd)
+                except OSError as e:
+                    self.show_error(f"Mod komutu çalıştırılamadı: {e}")
 
         # Güç kaynağı değişince otomatik ekran hızı uygula
         if self._last_ac is None or ac != self._last_ac:

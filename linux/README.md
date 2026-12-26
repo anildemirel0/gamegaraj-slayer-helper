@@ -18,7 +18,7 @@ Kaldırmak için: `sudo ./uninstall.sh`
 | Özellik | Linux'ta nasıl çalışıyor |
 |---|---|
 | Sessiz / Dengeli / Turbo | power-profiles-daemon |
-| Fan eğrisi, fan devri, sıcaklık | `slayer_ec` modülü (EC) |
+| Fan eğrisi, fan devri, sıcaklık | `slayer_ec` modülü (EC); eğri fareyle ya da ok tuşlarıyla ayarlanır |
 | CPU güç sınırı (PL1/PL2) | Intel RAPL |
 | Şarj sınırı, klavye rengi ve parlaklığı | `slayer_ec` modülü (EC) |
 | Eco / Standart / Ultimate ekran kartı | `prime-select`, yeniden başlatma gerekir |
@@ -28,13 +28,19 @@ Kaldırmak için: `sudo ./uninstall.sh`
 | FN-Lock, klavye ışığı zaman aşımı | `slayer_ec` modülü (EC) |
 | Ekran yenileme hızı | `xrandr` |
 | Win+F5 (touchpad ya da seçilen eylem) | Cinnamon kısayolu; Fn+F5'i donanım iletmiyor |
-| Yer paylaşımı | GTK penceresi; FPS göstermez |
+| Yer paylaşımı | GTK penceresi, dört köşeden biri; FPS göstermez |
+| Mod komutu | Moda geçince kendi komutun, senin yetkinle çalışır (uygulama açıkken) |
+| Termal kayıt ve rapor | CSV dosyası |
 
 Komut satırı: `slayer-helper --mode turbo`, `slayer-helper --cycle-mode`, `slayer-helper --status`. Mod değiştirme tuşu için Klavye > Kısayollar bölümüne `slayer-helper --cycle-mode` ekle.
 
 Windows'a özgü olduğu için taşınmayanlar: Hazırda Bekleme süresi (bu sistemde takas alanı yok), Eko'ya geçerken uygulama kapatma (geçiş zaten yeniden başlatma ister), GameGaraj servisini durdurma.
 
 Anime Matrix, Aura, ASUS fare/klavye, Ally ve Ryzen bölümleri bu bilgisayarda bulunmayan donanımlar için olduğundan taşınmadı.
+
+## Arka plan kullanımı
+
+Pencere kapalıyken arayüz ve servis birlikte bir çekirdeğin yaklaşık %0,05'ini kullanır. Özel fan eğrisi ya da yer paylaşımı açıkken biraz artar.
 
 ## Güvenlik
 

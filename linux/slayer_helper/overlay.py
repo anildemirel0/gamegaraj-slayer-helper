@@ -7,7 +7,24 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gtk  # noqa: E402
 
-from . import widgets  # noqa: E402
+from . import desktop, widgets  # noqa: E402
+
+
+def _read_cpu_stat():
+    try:
+        with open("/proc/stat", encoding="utf-8") as f:
+            line = f.readline()
+    except OSError:
+        return None
+    parts = line.split()
+    if len(parts) < 5 or parts[0] != "cpu":
+        return None
+    try:
+        vals = [int(p) for p in parts[1:]]
+    except ValueError:
+        return None
+    idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
+    return sum(vals[:8]), idle
 
 
 class Overlay(Gtk.Window):
@@ -15,6 +32,8 @@ class Overlay(Gtk.Window):
         super().__init__(type=Gtk.WindowType.POPUP)
         self.app = app
         self._last_markup = None
+        self._last_cpu = None
+        self._last_pos = None
 
         self.set_decorated(False)
         self.set_app_paintable(True)
@@ -43,10 +62,18 @@ class Overlay(Gtk.Window):
 
         self.connect("draw", self._on_draw)
         self.connect("realize", self._on_realize)
-        self.connect("map", lambda *_: self._place())
-        self.connect("size-allocate", self._make_click_through)
+        self.connect("map", self._on_map)
+        self.connect("size-allocate", self._on_size_allocate)
 
     def _on_realize(self, *_args):
+        self._make_click_through()
+        self._place()
+
+    def _on_map(self, *_args):
+        self._last_pos = None
+        self._place()
+
+    def _on_size_allocate(self, *_args):
         self._make_click_through()
         self._place()
 
@@ -64,11 +91,23 @@ class Overlay(Gtk.Window):
             monitor = display.get_primary_monitor()
         if monitor is None and display.get_n_monitors() > 0:
             monitor = display.get_monitor(0)
+
+        corner = self.app.prefs.get("overlay_corner", "top-left")
+        if corner not in desktop.OVERLAY_CORNERS:
+            corner = "top-left"
+
         if monitor is not None:
             area = monitor.get_workarea()
-            self.move(area.x + 10, area.y + 10)
+            w, h = self.get_allocated_width(), self.get_allocated_height()
+            x = area.x + area.width - w - 10 if corner.endswith("right") else area.x + 10
+            y = area.y + area.height - h - 10 if corner.startswith("bottom") else area.y + 10
+            pos = (max(area.x, x), max(area.y, y))
         else:
-            self.move(10, 10)
+            pos = (10, 10)
+
+        if pos != self._last_pos:
+            self._last_pos = pos
+            self.move(*pos)
 
     def _on_draw(self, _widget, cr):
         w, h = self.get_allocated_width(), self.get_allocated_height()
@@ -88,11 +127,27 @@ class Overlay(Gtk.Window):
 
     def update(self, status):
         parts = []
-        if status is not None:
+        if status is None:
+            self._last_cpu = None
+        else:
             sensors = status.get("sensors") or {}
             battery = status.get("battery") or {}
 
+            cpu_pct = None
+            sample = _read_cpu_stat()
+            if sample is not None:
+                if self._last_cpu is not None:
+                    dt = sample[0] - self._last_cpu[0]
+                    di = sample[1] - self._last_cpu[1]
+                    if dt > 0:
+                        cpu_pct = max(0, min(100, int(round((dt - di) * 100.0 / dt))))
+                self._last_cpu = sample
+            else:
+                self._last_cpu = None
+
             cpu_bits = []
+            if cpu_pct is not None:
+                cpu_bits.append(f"{cpu_pct}%")
             if sensors.get("cpu_temp") is not None:
                 cpu_bits.append(f"{sensors['cpu_temp']}°C")
             if sensors.get("cpu_watts") is not None:

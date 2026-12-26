@@ -44,25 +44,36 @@ class FanCurveChart(Gtk.DrawingArea):
         self._dragging = None
         self._hovered = None
         self._changed = False
+        self._kb_index = 0
+        self._kb_changed = False
 
+        self.set_can_focus(True)
         self.set_size_request(420, 300)
         self.add_events(
             Gdk.EventMask.BUTTON_PRESS_MASK
             | Gdk.EventMask.BUTTON_RELEASE_MASK
             | Gdk.EventMask.POINTER_MOTION_MASK
             | Gdk.EventMask.LEAVE_NOTIFY_MASK
+            | Gdk.EventMask.KEY_PRESS_MASK
+            | Gdk.EventMask.KEY_RELEASE_MASK
+            | Gdk.EventMask.FOCUS_CHANGE_MASK
         )
         self.connect("draw", self._draw)
         self.connect("button-press-event", self._on_press)
         self.connect("motion-notify-event", self._on_motion)
         self.connect("button-release-event", self._on_release)
         self.connect("leave-notify-event", self._on_leave)
+        self.connect("key-press-event", self._on_key_press)
+        self.connect("key-release-event", self._on_key_release)
+        self.connect("focus-in-event", self._on_focus_in)
+        self.connect("focus-out-event", self._on_focus_out)
         self.connect("unmap", self._cancel_drag)
         self.connect("state-flags-changed", self._on_state_changed)
 
     def _cancel_drag(self, *_):
         self._dragging = None
         self._changed = False
+        self._kb_changed = False
 
     def _on_state_changed(self, *_):
         if not self.is_sensitive():
@@ -70,7 +81,7 @@ class FanCurveChart(Gtk.DrawingArea):
 
     @property
     def dragging(self):
-        return self._dragging is not None
+        return self._dragging is not None or self._kb_changed
 
     def set_curve(self, points, enabled):
         if not self.dragging:
@@ -143,9 +154,11 @@ class FanCurveChart(Gtk.DrawingArea):
     def _on_press(self, _w, event):
         if event.button != 1 or not self.is_sensitive():
             return False
+        self.grab_focus()
         idx = self._hit(event.x, event.y)
         if idx is None:
             return False
+        self._kb_index = idx
         self._dragging = idx
         self._changed = False
         if self._on_drag_start:
@@ -174,11 +187,84 @@ class FanCurveChart(Gtk.DrawingArea):
         if event.button != 1 or self._dragging is None:
             return False
         self._dragging = None
-        changed, self._changed = self._changed, False
+        changed = self._changed or self._kb_changed
+        self._changed = False
+        self._kb_changed = False
         self.queue_draw()
         if changed:
             self._on_commit(copy.deepcopy(self._points))
         return True
+
+    def _commit_kb(self):
+        if not self._kb_changed:
+            return
+        self._kb_changed = False
+        self.queue_draw()
+        self._on_commit(copy.deepcopy(self._points))
+
+    def _on_key_press(self, _w, event):
+        if not self.is_sensitive():
+            return False
+        keyval = event.keyval
+        shift = bool(event.state & Gdk.ModifierType.SHIFT_MASK)
+        n = len(self._points)
+
+        if keyval == Gdk.KEY_ISO_Left_Tab or (keyval == Gdk.KEY_Tab and shift):
+            if self._kb_index > 0:
+                self._kb_index -= 1
+                self.queue_draw()
+                return True
+            return False
+        if keyval == Gdk.KEY_Tab:
+            if self._kb_index < n - 1:
+                self._kb_index += 1
+                self.queue_draw()
+                return True
+            return False
+        if keyval == Gdk.KEY_Home:
+            self._kb_index = 0
+            self.queue_draw()
+            return True
+        if keyval == Gdk.KEY_End:
+            self._kb_index = n - 1
+            self.queue_draw()
+            return True
+
+        step = 5 if shift else 1
+        delta = {
+            Gdk.KEY_Left: (-step, 0),
+            Gdk.KEY_Right: (step, 0),
+            Gdk.KEY_Up: (0, step),
+            Gdk.KEY_Down: (0, -step),
+        }.get(keyval)
+        if delta is None:
+            return False
+        t, d = self._points[self._kb_index]
+        if self._move_point(self._kb_index, t + delta[0], d + delta[1], False):
+            if not self._kb_changed:
+                self._kb_changed = True
+                if self._on_drag_start:
+                    self._on_drag_start()
+            self.queue_draw()
+        return True
+
+    def _on_key_release(self, _w, event):
+        if not self.is_sensitive():
+            return False
+        if event.keyval in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Up, Gdk.KEY_Down):
+            self._commit_kb()
+            return True
+        return False
+
+    def _on_focus_in(self, *_):
+        self.queue_draw()
+        return False
+
+    def _on_focus_out(self, *_):
+        if self.is_sensitive():
+            self._commit_kb()
+        self.queue_draw()
+        return False
 
     def _on_leave(self, _w, _event):
         if self._hovered is not None:
@@ -259,7 +345,16 @@ class FanCurveChart(Gtk.DrawingArea):
             cr.line_to(cx, cy)
         cr.stroke()
 
-        active = self._dragging if self._dragging is not None else self._hovered
+        if self._dragging is not None:
+            active = self._dragging
+        elif self._kb_changed:
+            active = self._kb_index
+        elif self._hovered is not None:
+            active = self._hovered
+        elif self.has_focus():
+            active = self._kb_index
+        else:
+            active = None
         for i, (cx, cy) in enumerate(coords):
             cr.arc(cx, cy, 6.5 if i == active else 5, 0, math.tau)
             cr.set_source_rgb(*color)
@@ -284,6 +379,7 @@ class FansWindow(Gtk.Window):
         self._app = app
         self._updating = False
         self._mode = "balanced"
+        self._cmd_mode = None
         self._mode_keys = []
         self._log = ThermalLog()
         self._report = None
@@ -318,10 +414,12 @@ class FansWindow(Gtk.Window):
         self._select_tab("cpu")
 
     def _on_delete(self, *_):
+        self._save_mode_command()
         self.hide()
         return True
 
     def _on_unmap(self, *_):
+        self._save_mode_command()
         self._drag_modes.clear()
         self._chart_drag_mode = None
 
@@ -409,6 +507,13 @@ class FansWindow(Gtk.Window):
         self._power_check.connect("toggled", lambda *_: self._send_power())
         self._power_box.pack_start(self._power_check, False, False, 0)
         box.pack_start(self._power_box, False, False, 0)
+
+        box.pack_start(widgets.label("Mod Komutu", "gh-title"), False, False, 0)
+        self._cmd_entry = Gtk.Entry(placeholder_text="Bu moda geçince çalışacak komut")
+        self._cmd_entry.set_width_chars(1)
+        self._cmd_entry.connect("activate", lambda *_: self._save_mode_command())
+        self._cmd_entry.connect("focus-out-event", self._on_cmd_focus_out)
+        box.pack_start(self._cmd_entry, False, False, 0)
         return box
 
     def _build_gpu_panel(self):
@@ -557,6 +662,27 @@ class FansWindow(Gtk.Window):
         if value < self._pl1.get_value():
             self._pl1.set_value(value)
             self._pl1_val.set_text(f"{value}W")
+
+    def _on_cmd_focus_out(self, _entry, _event):
+        self._save_mode_command()
+        return False
+
+    def _save_mode_command(self, mode=None):
+        if self._updating:
+            return
+        target = self._cmd_mode if mode is None else mode
+        status = self._app.status
+        if not target or (status and target not in status["config"]["modes"]):
+            return
+        text = self._cmd_entry.get_text()
+        cmds = dict(self._app.prefs.get("mode_commands") or {})
+        if text == cmds.get(target, ""):
+            return
+        if text:
+            cmds[target] = text
+        else:
+            cmds.pop(target, None)
+        self._app.set_pref("mode_commands", cmds)
 
     def _send_cpu(self):
         if self._updating:
@@ -802,6 +928,15 @@ class FansWindow(Gtk.Window):
         item = modes[mode_id]
         self._mode = mode_id
 
+        # Odaktayken mod değişirse yazılan metin önceki moda kaydedilsin.
+        if (
+            self._cmd_mode is not None
+            and self._cmd_mode in modes
+            and mode_id != self._cmd_mode
+            and self._cmd_entry.has_focus()
+        ):
+            self._save_mode_command(self._cmd_mode)
+
         sensors = status.get("sensors") or {}
         temps = [t for t in (sensors.get("cpu_temp"), sensors.get("gpu_temp")) if t is not None]
         self._chart.set_temp(max(temps) if temps else None)
@@ -809,6 +944,13 @@ class FansWindow(Gtk.Window):
         self._updating = True
         try:
             self._set_controls_sensitive(True)
+
+            cmd_mode_changed = mode_id != self._cmd_mode
+            self._cmd_mode = mode_id
+            if not self._cmd_entry.has_focus() or cmd_mode_changed:
+                cmd = (self._app.prefs.get("mode_commands") or {}).get(mode_id, "")
+                if self._cmd_entry.get_text() != cmd:
+                    self._cmd_entry.set_text(cmd)
 
             self._fan_title.set_text(f"Fan Eğrileri: {item['name']}")
             mode_pairs = [(k, v["name"]) for k, v in modes.items()]
