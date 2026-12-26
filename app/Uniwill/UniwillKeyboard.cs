@@ -78,6 +78,35 @@ namespace GHelper.Uniwill
         }
 
         /// <summary>
+        /// The Fn backlight keys are handled by the EC alone. Store the level they set, or
+        /// G-Helper would bring back its own on the next start, wake or unlock.
+        /// </summary>
+        public static void SyncFromHardware()
+        {
+            Thread.Sleep(100); // let the EC finish its own update
+
+            int status = UniwillEC.Read(UniwillReg.KBD_STATUS);
+            if (status < 0) return;
+
+            int level = (status & UniwillReg.KBD_BRIGHTNESS_MASK) >> UniwillReg.KBD_BRIGHTNESS_SHIFT;
+
+            // We switch the panel off with KBD_POWER_OFF; the keys only change the level.
+            if (level > 0 && (status & UniwillReg.KBD_POWER_OFF) != 0) SetBrightness(level);
+
+            // Hardware 0..4 to the 0..3 used by the app, the inverse of Aura.DirectBrightness.
+            int brightness = level >= 4 ? 3 : Math.Min(level, 2);
+            AppConfig.Set("keyboard_brightness", brightness);
+            AppConfig.Set("keyboard_brightness_ac", brightness);
+            Logger.WriteLine($"UniwillKeyboard: Fn key, level {level} (status 0x{status:X2}) saved as {brightness}");
+
+            Program.settingsForm?.BeginInvoke(() =>
+            {
+                var extra = Program.settingsForm.extraForm;
+                if (extra != null && extra.Text != "") extra.VisualiseBacklight(brightness);
+            });
+        }
+
+        /// <summary>
         /// Push a solid colour to the keyboard. Intensities are 0..255 and are
         /// scaled to the 0..50 range the EC expects.
         /// </summary>

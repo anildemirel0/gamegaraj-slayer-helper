@@ -36,10 +36,9 @@ namespace GHelper.Uniwill
         // ---- Manual fan control --------------------------------------------
         // 0x0751 bit7 = USER, bit6 = BOOST, bit5 = HIGH, bit4 = TURBO, bits2:0 = level
         //
-        // IMPORTANT: this firmware keeps driving the fans from its own internal curve
-        // even when the manual bits are off, and reverts a manual PWM within ~30 s when
-        // the writer stops refreshing. We therefore never set the manual bits - that
-        // way the EC always recovers on its own if G-Helper dies.
+        // IMPORTANT: while BOOST is on the EC holds the last written PWM, so it must be
+        // cleared whenever nobody drives the fans (see UniwillFan and UniwillFanGuard).
+        // The other bits are never changed.
         public const uint MANUAL_FAN_CTRL = 0x0751;
 
         public const int FAN_MODE_LEVEL_MASK = 0x07;

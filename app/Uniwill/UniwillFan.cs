@@ -12,14 +12,18 @@ namespace GHelper.Uniwill
     /// 0x1809, which is reachable solely through the privileged WMI mailbox.
     ///
     /// So the curve is evaluated here, in software, and pushed as a PWM duty roughly
-    /// once per second. The EC reverts to its internal curve within ~30 s of the last
-    /// write, which is exactly the safety net we want:
+    /// once per second.
     ///
-    ///   * G-Helper crashes, hangs or is closed  -> EC takes over by itself
-    ///   * Windows shuts down / sleeps           -> EC takes over by itself
+    /// The EC only honours that PWM reliably while boost (0x0751 bit6) is on; without it
+    /// the curve is ignored below ~50 C. Boost also makes the EC hold the last value, so
+    /// it has to be cleared whenever we stop driving the fans:
     ///
-    /// We therefore never set the manual-control bits in 0x0751. Doing so would pin
-    /// the EC into manual mode and could leave the machine with a stuck fan speed.
+    ///   * mode without a curve, normal exit  -> <see cref="Stop"/>
+    ///   * sleep, shutdown                    -> <see cref="Pause"/>
+    ///   * crash, hang, kill                  -> <see cref="UniwillFanGuard"/>
+    ///   * leftovers from a previous run      -> <see cref="SetBoost"/> at startup
+    ///
+    /// Boost on its own means full speed, so it is safe if the PWM write then fails.
     ///
     /// All curve points are the usual G-Helper 16-byte layout:
     ///   bytes 0..7  = temperature thresholds (C)
@@ -54,6 +58,38 @@ namespace GHelper.Uniwill
         private static int _consecutiveFailures;
 
         private static bool _ownershipLogged;
+
+        // The EC ends boost after about an hour unless it is restarted.
+        private const int BOOST_RENEW_MS = 50 * 60 * 1000;
+        private const int PAUSE_MS = 60000;
+        private static bool _boost;
+        private static long _boostRenewAt;
+        private static long _pausedUntil;
+
+        /// <summary>Switch the EC boost bit, leaving the other fan mode bits alone.</summary>
+        public static bool SetBoost(bool on)
+        {
+            int mode = UniwillEC.Read(UniwillReg.MANUAL_FAN_CTRL);
+            if (mode < 0) return false;
+
+            int value = on ? mode | UniwillReg.FAN_MODE_BOOST : mode & ~UniwillReg.FAN_MODE_BOOST;
+            return value == mode || UniwillEC.Write(UniwillReg.MANUAL_FAN_CTRL, value);
+        }
+
+        /// <summary>
+        /// Hand the fans to the EC before sleep or shutdown. Driving resumes with
+        /// <see cref="Refresh"/>, or by itself after a minute if nothing happened.
+        /// </summary>
+        public static void Pause()
+        {
+            lock (_lock)
+            {
+                if (_timer is null) return;
+                _pausedUntil = Environment.TickCount64 + PAUSE_MS;
+                _boost = false;
+                Logger.WriteLine($"UniwillFan: paused (ok={SetBoost(false)})");
+            }
+        }
 
         /// <summary>True when the curve engine is actually driving the fans.</summary>
         public static bool IsRunning
@@ -122,6 +158,7 @@ namespace GHelper.Uniwill
 
                 // Restart the hysteresis state so a new curve takes effect immediately.
                 _lastAppliedTemp = -1;
+                _pausedUntil = 0;
 
                 if (_timer is null)
                 {
@@ -154,6 +191,9 @@ namespace GHelper.Uniwill
                     _timer.Elapsed -= OnTick;
                     _timer.Dispose();
                     _timer = null;
+                    _boost = false;
+                    _pausedUntil = 0;
+                    if (!SetBoost(false)) Logger.WriteLine("UniwillFan: could not clear boost");
                     if (log) Logger.WriteLine("UniwillFan: stopped, EC regains control");
                 }
 
@@ -182,6 +222,7 @@ namespace GHelper.Uniwill
             _lastAppliedTemp = -1;
             _ownershipLogged = false;
             _consecutiveFailures = 0;
+            _pausedUntil = 0;
 
             Apply();
         }
@@ -199,6 +240,7 @@ namespace GHelper.Uniwill
             lock (_lock)
             {
                 if (_timer is null || _cpuCurve is null) return;
+                if (Environment.TickCount64 < _pausedUntil) return;
                 curve = _cpuCurve;
                 hysteresisUp = _hysteresisUp;
                 hysteresisDown = _hysteresisDown;
@@ -235,6 +277,14 @@ namespace GHelper.Uniwill
             int duty = EvaluateCurve(curve, temp, hysteresisUp, hysteresisDown);
             int pwm = Math.Clamp(duty * UniwillReg.PWM_MAX / 100, PWM_FLOOR, UniwillReg.PWM_MAX);
 
+            lock (_lock) Push(temp, duty, pwm);
+        }
+
+        private static void Push(int temp, int duty, int pwm)
+        {
+            // Stop or Pause may have run since the curve was read; never turn boost back on.
+            if (_timer is null || Environment.TickCount64 < _pausedUntil) return;
+
             if (pwm != _lastPwm)
             {
                 if (!_ownershipLogged)
@@ -246,6 +296,25 @@ namespace GHelper.Uniwill
             }
             // Note: the write below is repeated every tick even when the value is
             // unchanged, because the EC reverts it if we stay silent.
+
+            // Without a watchdog boost stays off, and the EC may ignore the curve when cool.
+            if (UniwillFanGuard.Beat())
+            {
+                if (_boost && Environment.TickCount64 >= _boostRenewAt)
+                {
+                    SetBoost(false);
+                    _boost = false;
+                    Thread.Sleep(1);
+                }
+                if (!_boost) _boostRenewAt = Environment.TickCount64 + BOOST_RENEW_MS;
+                _boost = true;
+                SetBoost(true);
+            }
+            else if (_boost)
+            {
+                SetBoost(false);
+                _boost = false;
+            }
 
             // The writable PWM lives above the direct window and needs the mailbox.
             bool ok1 = UniwillMailbox.Write(UniwillReg.PWM_1_WRITABLE, pwm);

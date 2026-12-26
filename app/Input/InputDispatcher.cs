@@ -51,11 +51,12 @@ namespace GHelper.Input
             if (AppConfig.IsUniwill())
             {
                 // No ATKACPI device and no AsusAtkWmiEvent on this platform, so the
-                // ASUS init/listener calls would only fail. The keyboard does not report
-                // Fn+F5 at all (scancode e0 78 is the Fn key itself), so RegisterKeys()
-                // binds Win+F5 instead.
+                // ASUS init/listener calls would only fail. Fn+F5 arrives as a WMI
+                // event (scancode e0 78 is the Fn key itself); RegisterKeys() also binds
+                // Win+F5 to the same action.
                 hook.KeyPressed += new EventHandler<KeyPressedEventArgs>(KeyPressed);
                 RegisterKeys();
+                GHelper.Uniwill.UniwillHotkeys.Start(() => KeyProcess("fnf5"));
                 timer.Elapsed += Timer_Elapsed;
                 return;
             }

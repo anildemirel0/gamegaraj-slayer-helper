@@ -327,8 +327,8 @@ namespace GHelper
                 labelFNV.Visible = comboFNV.Visible = textFNV.Visible = false;
                 labelFNE.Visible = comboFNE.Visible = textFNE.Visible = false;
 
-                labelFNF4.Text = "Win+F5:";
-                comboFNF4.AccessibleName = "Win+F5 Action";
+                labelFNF4.Text = "FN+F5:";
+                comboFNF4.AccessibleName = "Fn+F5 Action";
                 labelFNF4.Visible = comboFNF4.Visible = textFNF4.Visible = true;
                 SetKeyCombo(comboFNF4, textFNF4, "fnf5");
             }
@@ -453,8 +453,8 @@ namespace GHelper
                 labelSpeed.Visible = false;
                 comboKeyboardSpeed.Visible = false;
 
-                // Key bindings: ASUS M-keys are hidden above; only Win+F5 (registered in
-                // InputDispatcher.RegisterKeys) is shown in panelBindings.
+                // Key bindings: ASUS M-keys are hidden above; only Fn+F5 (UniwillHotkeys,
+                // same action as Win+F5) is shown in panelBindings.
 
                 // "Keep GPU disabled on USB-C charger" needs AsusACPI.ChargerMode to tell
                 // a USB-C supply apart from the barrel jack. There is no such register on

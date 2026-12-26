@@ -53,6 +53,12 @@ namespace GHelper
             string action = "";
             if (args.Length > 0) action = args[0];
 
+            if (action == GHelper.Uniwill.UniwillFanGuard.Command)
+            {
+                GHelper.Uniwill.UniwillFanGuard.Run(args);
+                return;
+            }
+
             if (action == "charge")
             {
                 Charge();
@@ -111,6 +117,8 @@ namespace GHelper
             hardwareOverlay = new HardwareOverlay();
 
             ProcessHelper.CheckAlreadyRunning();
+            // The previous instance and its fan watchdog may just have been killed.
+            if (AppConfig.IsUniwill()) GHelper.Uniwill.UniwillFan.SetBoost(false);
             ProcessHelper.InitShowEvent();
             ProcessHelper.SetPriority();
 
@@ -139,7 +147,7 @@ namespace GHelper
 
             trayIcon = new NotifyIcon
             {
-                Text = "G-Helper",
+                Text = "Slayer Helper",
                 Icon = Properties.Resources.standard,
                 Visible = true
             };
@@ -255,6 +263,7 @@ namespace GHelper
 
         private static void SystemEvents_SessionEnding(object sender, SessionEndingEventArgs e)
         {
+            GHelper.Uniwill.UniwillFan.Pause();
             gpuControl.StandardModeFix();
             modeControl.ShutdownReset();
             BatteryControl.AutoBattery();
@@ -383,15 +392,14 @@ namespace GHelper
 
         // The Uniwill charge gate lives in volatile EC memory, so it can disappear at
         // any time (suspend/resume, EC reset, firmware side effects). A cheap periodic
-        // check keeps the configured limit enforced without user interaction.
+        // check keeps the limit enforced and Fn+F5 reporting on without user interaction.
         private static readonly System.Timers.Timer chargeWatchdog = new() { AutoReset = true, Interval = 20000 };
 
         private static void OnChargeWatchdog(object? sender, System.Timers.ElapsedEventArgs e)
         {
             try
             {
-                int limit = AppConfig.Get("charge_limit");
-                if (limit <= 0 || limit >= GHelper.Uniwill.UniwillCharge.MaxLimit) return;
+                GHelper.Uniwill.UniwillHotkeys.Refresh();
                 if (GHelper.Uniwill.UniwillCharge.IsGateOpen()) return;
 
                 Logger.WriteLine("UniwillCharge: gate lost, re-applying");
@@ -438,6 +446,7 @@ namespace GHelper
                 {
                     GHelper.Uniwill.UniwillCharge.Reapply();
                     GHelper.Uniwill.UniwillFan.Refresh();
+                    GHelper.Uniwill.UniwillHotkeys.Refresh();
                 }
                 catch (Exception ex)
                 {
@@ -543,6 +552,8 @@ namespace GHelper
             // here hands control back immediately.
             if (AppConfig.IsUniwill())
             {
+                try { GHelper.Uniwill.UniwillHotkeys.Stop(); }
+                catch (Exception ex) { Logger.WriteLine("Uniwill hotkeys stop: " + ex.Message); }
                 try { GHelper.Uniwill.UniwillFan.Stop(); }
                 catch (Exception ex) { Logger.WriteLine("Uniwill fan handover: " + ex.Message); }
             }
@@ -586,7 +597,7 @@ namespace GHelper
                     // limit has to be re-asserted on every boot and after every resume.
                     // This task runs as SYSTEM at boot and on Kernel-Boot 27, which is
                     // exactly the right hook.
-                    GHelper.Uniwill.UniwillEC.Read(0x043E); // opens the device handle
+                    GHelper.Uniwill.UniwillFan.SetBoost(false); // in case it survived a reboot
                     GHelper.Uniwill.UniwillCharge.Reapply();
                     Logger.WriteLine($"Uniwill charge limit applied: {GHelper.Uniwill.UniwillCharge.GetLimit()}%");
                     return;

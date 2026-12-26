@@ -177,7 +177,7 @@ public class Startup
 
         using (TaskDefinition td = TaskService.Instance.NewTask())
         {
-            td.RegistrationInfo.Description = "G-Helper Charge Limit";
+            td.RegistrationInfo.Description = "Slayer Helper Charge Limit";
             td.Triggers.Add(new BootTrigger());
             td.Triggers.Add(new EventTrigger
             {
@@ -212,7 +212,7 @@ public class Startup
         using (TaskDefinition td = TaskService.Instance.NewTask())
         {
 
-            td.RegistrationInfo.Description = "G-Helper Auto Start";
+            td.RegistrationInfo.Description = "Slayer Helper Auto Start";
             td.Triggers.Add(new LogonTrigger { UserId = WindowsIdentity.GetCurrent().Name, Delay = TimeSpan.FromSeconds(1) });
             // ConsoleConnect = fast user switch back; no SessionUnlock, it fires on every unlock
             td.Triggers.Add(new SessionStateChangeTrigger { StateChange = TaskSessionStateChangeType.ConsoleConnect, UserId = WindowsIdentity.GetCurrent().Name, Delay = TimeSpan.FromSeconds(1) });
@@ -257,7 +257,7 @@ public class Startup
 
         using (TaskDefinition td = TaskService.Instance.NewTask())
         {
-            td.RegistrationInfo.Description = "G-Helper Desktop Shortcut";
+            td.RegistrationInfo.Description = "Slayer Helper Desktop Shortcut";
             td.Actions.Add(strExeFilePath, "shortcut", Path.GetDirectoryName(strExeFilePath));
 
             td.Principal.UserId = WindowsIdentity.GetCurrent().Name;

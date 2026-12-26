@@ -168,7 +168,8 @@ namespace GHelper.Helpers
             }
 
             using Process currentProcess = Process.GetCurrentProcess();
-            Process[] processes = Process.GetProcessesByName(currentProcess.ProcessName);
+            // Builds before the rename ran as GHelper.exe and would fight over the EC.
+            Process[] processes = [.. Process.GetProcessesByName(currentProcess.ProcessName), .. Process.GetProcessesByName("GHelper")];
             try
             {
                 if (processes.Length > 1)

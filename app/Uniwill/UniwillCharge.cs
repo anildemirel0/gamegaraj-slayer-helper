@@ -54,17 +54,13 @@ namespace GHelper.Uniwill
         }
 
         /// <summary>
-        /// Apply a charge limit. A value of 100 (or out of range) releases the limit.
+        /// Apply a charge limit. 100 (or more) means no limit.
+        /// The gate stays open even then: the EC only reports Fn+F5 while it is open, and
+        /// with a threshold of 100 the battery still charges fully.
         /// </summary>
         public static bool SetLimit(int limit)
         {
-            if (limit >= MaxLimit)
-            {
-                Release();
-                return true;
-            }
-
-            limit = Math.Clamp(limit, MinLimit, MaxLimit - 1);
+            limit = Math.Clamp(limit, MinLimit, MaxLimit);
 
             // Order matters: the threshold first, then the gate. Opening the gate with
             // a stale threshold would briefly apply whatever was stored from last time.
@@ -77,21 +73,9 @@ namespace GHelper.Uniwill
             // but on this build the gate is still required on every boot. Failure here
             // is not fatal because Reapply() writes both registers anyway.
             if (UniwillMailbox.IsAvailable)
-                UniwillMailbox.Write(UniwillReg.CHARGE_STORED, limit);
+                UniwillMailbox.Write(UniwillReg.CHARGE_STORED, limit == MaxLimit ? 0 : limit);
 
             return wroteLimit && wroteGate;
-        }
-
-        /// <summary>Remove the charge limit and hand charging back to the EC.</summary>
-        public static void Release()
-        {
-            UniwillEC.Write(UniwillReg.CHARGE_CTRL, 0);
-            UniwillEC.Write(UniwillReg.CHARGE_GATE, 0);
-
-            if (UniwillMailbox.IsAvailable)
-                UniwillMailbox.Write(UniwillReg.CHARGE_STORED, 0);
-
-            Logger.WriteLine("UniwillCharge: limit released");
         }
 
         /// <summary>
@@ -101,13 +85,7 @@ namespace GHelper.Uniwill
         public static void Reapply()
         {
             int limit = AppConfig.Get("charge_limit");
-            if (limit <= 0 || limit >= MaxLimit)
-            {
-                Release();
-                return;
-            }
-
-            SetLimit(limit);
+            SetLimit(limit <= 0 ? MaxLimit : limit);
         }
 
         /// <summary>
