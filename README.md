@@ -18,7 +18,7 @@ GameGaraj Control Center kendi bilgisayarımda sistemi gereğinden fazla yoruyor
 - **Hafif:** Kaynak kullanımını olabildiğince düşük tutmak bu uygulamanın ilk hedefi. Ölçümler aşağıda.
 - **Sade:** Windows'ta kurulum sihirbazı ve hesap açma yok. Modlar, fanlar ve şarj sınırı tek pencerede.
 - **Kontrol sende:** Fan eğrisini, güç sınırlarını ve modları kendine göre ayarlarsın.
-- **Güvenli fan kontrolü:** Uygulama çökerse fanlar bilgisayarın kendi kontrolüne döner.
+- **Güvenli fan kontrolü:** Uygulama çökerse fanlar bilgisayarın kendi kontrolüne döner. Özel eğri açıkken sıcaklık 95 °C'ye ulaşırsa eğri ne olursa olsun fanlar tam hıza çıkar.
 - **Açık kaynak:** Kodun tamamı burada. İnceleyebilir, değiştirebilir ve katkıda bulunabilirsin.
 
 ### Kaynak kullanımı
@@ -48,7 +48,7 @@ GameGaraj Control Center kendi bilgisayarımda sistemi gereğinden fazla yoruyor
 1. [Releases](https://github.com/anildemirel0/gamegaraj-slayer-helper/releases) sayfasından `Slayer-Helper-Windows-x64.zip` dosyasını indir. **Code > Download ZIP** ve "Source code" dosyaları yalnızca kaynak koddur, içlerinde program yoktur.
 2. Zip'i kalıcı bir klasöre çıkar.
 3. `SlayerHelper.exe` dosyasını aç ve Windows'un yönetici izni penceresinde **Evet**'i seç. Fan kontrolü ve otomatik başlatma için bu izin gerekir.
-4. Windows ile açılması için **Başlangıçta Çalıştır** kutusunu işaretle.
+4. İlk kurulumda **Başlangıçta Çalıştır** ve **Fan Eğrisini Uygula** açık gelir. İstemezsen işaretlerini kaldırabilirsin.
 
 Windows 11 (64 bit), [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) ve GameGaraj'ın kendi sürücüleri gerekir. Program imzalı olmadığı için Windows uyarı gösterebilir.
 

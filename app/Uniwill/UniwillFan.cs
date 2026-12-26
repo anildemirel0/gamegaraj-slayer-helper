@@ -54,6 +54,14 @@ namespace GHelper.Uniwill
         private static int _lastPwm = -1;
         private static int _lastAppliedTemp = -1;
 
+        // Whatever the curve says, run at full speed when the CPU or GPU stays this hot,
+        // and keep it until things have clearly cooled down so the fans do not hunt.
+        private const int HOT_ON = 95;
+        private const int HOT_OFF = 88;
+        private const int HOT_TICKS = 3;
+        private static int _hotTicks;
+        private static bool _hot;
+
         private const int MAX_FAILURES = 5;
         private static int _consecutiveFailures;
 
@@ -202,6 +210,8 @@ namespace GHelper.Uniwill
                 _lastPwm = -1;
                 _lastAppliedTemp = -1;
                 _consecutiveFailures = 0;
+                _hotTicks = 0;
+                _hot = false;
             }
         }
 
@@ -275,9 +285,31 @@ namespace GHelper.Uniwill
             }
 
             int duty = EvaluateCurve(curve, temp, hysteresisUp, hysteresisDown);
+            if (IsOverheated(temp)) duty = 100;
             int pwm = Math.Clamp(duty * UniwillReg.PWM_MAX / 100, PWM_FLOOR, UniwillReg.PWM_MAX);
 
             lock (_lock) Push(temp, duty, pwm);
+        }
+
+        private static bool IsOverheated(int temp)
+        {
+            lock (_lock)
+            {
+                _hotTicks = temp >= HOT_ON ? _hotTicks + 1 : 0;
+
+                if (!_hot && _hotTicks >= HOT_TICKS)
+                {
+                    _hot = true;
+                    Logger.WriteLine($"UniwillFan: {temp}C, full speed until {HOT_OFF}C");
+                }
+                else if (_hot && temp <= HOT_OFF)
+                {
+                    _hot = false;
+                    Logger.WriteLine($"UniwillFan: {temp}C, back to the curve");
+                }
+
+                return _hot;
+            }
         }
 
         private static void Push(int temp, int duty, int pwm)

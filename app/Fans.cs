@@ -1342,7 +1342,7 @@ namespace GHelper
                 if (AsusACPI.IsInvalidCurve(curve))
                     curve = AppConfig.GetDefaultCurve(device);
 
-                curve = AsusACPI.FixFanCurve(curve);
+                if (!AppConfig.IsUniwill()) curve = AsusACPI.FixFanCurve(curve);
 
             }
 

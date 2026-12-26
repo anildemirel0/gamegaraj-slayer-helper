@@ -182,10 +182,14 @@ public static class AppConfig
     public static bool ContainsModel(string contains)
         => _model.Value.Contains(contains, StringComparison.OrdinalIgnoreCase);
 
+    // Set only when a brand new config is created, cleared once the defaults are in.
+    private const string FirstRun = "first_run";
+
     private static void Init()
     {
         config = new Dictionary<string, object>();
         config["performance_mode"] = 0;
+        config[FirstRun] = 1;
         string jsonString = JsonSerializer.Serialize(config);
         File.WriteAllText(configFile, jsonString);
     }
@@ -316,9 +320,45 @@ public static class AppConfig
         return array;
     }
 
+    // One curve drives both fans on this chassis, so CPU and GPU share it.
+    static byte[] GetUniwillCurve(int baseMode) => baseMode switch
+    {
+        AsusACPI.PerformanceTurbo => [30, 45, 55, 65, 73, 80, 90, 100, 10, 22, 34, 48, 60, 72, 90, 100],
+        AsusACPI.PerformanceSilent => [30, 45, 55, 65, 73, 80, 90, 100, 2, 6, 10, 16, 26, 40, 62, 90],
+        _ => [30, 45, 55, 65, 73, 80, 90, 100, 8, 16, 24, 32, 42, 52, 68, 85],
+    };
+
+    /// <summary>
+    /// First run on a Uniwill laptop: autostart and the fan curves are on by default.
+    /// Existing settings are never touched. Both need administrator rights, so the work
+    /// stays pending until the app runs elevated.
+    /// </summary>
+    public static void ApplyFirstRunDefaults()
+    {
+        if (!IsUniwill() || !Is(FirstRun) || !ProcessHelper.IsUserAdministrator()) return;
+
+        foreach (int mode in new[] { AsusACPI.PerformanceBalanced, AsusACPI.PerformanceTurbo, AsusACPI.PerformanceSilent })
+        {
+            if (GetString("fan_profile_cpu_" + mode) is null)
+            {
+                string curve = BitConverter.ToString(GetUniwillCurve(mode));
+                Set("fan_profile_cpu_" + mode, curve);
+                Set("fan_profile_gpu_" + mode, curve);
+            }
+            if (Get("auto_apply_" + mode) < 0) Set("auto_apply_" + mode, 1);
+        }
+
+        if (!Startup.IsScheduled()) Startup.Schedule();
+
+        Set(FirstRun, 0);
+        Logger.WriteLine("First run: autostart and fan curves enabled");
+    }
+
     public static byte[] GetDefaultCurve(AsusFan device)
     {
         int mode = Modes.GetCurrentBase();
+
+        if (IsUniwill()) return GetUniwillCurve(mode);
 
         switch (mode)
         {
