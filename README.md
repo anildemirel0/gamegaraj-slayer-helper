@@ -70,3 +70,5 @@ Bu modelde otomatik güncelleme kapalıdır: orijinal G-Helper sürümleri Slaye
 Bu depo resmî G-Helper projesiyle, GameGaraj ile ya da ASUS ile bağlantılı değildir; adlar yalnızca uyumluluğu belirtmek için geçer. Slayer ile ilgili sorunları lütfen G-Helper'a bildirme. Özgün belgeler [`docs/`](docs/) klasöründe.
 
 [GPL-3.0](LICENSE) ile lisanslıdır. `linux/kernel/` içindeki çekirdek modülü GPL-2.0'dır.
+
+<sub>Slayer X7T-5060 uyarlaması: Anıl Demirel</sub>

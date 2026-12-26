@@ -19,6 +19,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <ProduceReferenceAssembly>False</ProduceReferenceAssembly>
     <DebugType>embedded</DebugType>
+    <!-- Keep the builder's folder path out of the executable. -->
+    <PathMap>$(MSBuildProjectDirectory)=/app</PathMap>
     <OutputPath>bin\x64\$(Configuration)\</OutputPath>
     <IntermediateOutputPath>obj\x64\$(Configuration)\</IntermediateOutputPath>
     <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
