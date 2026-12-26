@@ -87,6 +87,15 @@ namespace GHelper
                 showWindowOnStart = true;
                 action = "";
             }
+            else if (action == ProcessHelper.ElevatedCommand)
+            {
+                showWindowOnStart = true;
+                action = "";
+            }
+            else if (action == "" && AppConfig.IsUniwill() && !ProcessHelper.IsElevated())
+            {
+                if (ProcessHelper.TryStartElevated()) return;
+            }
 
             string language = AppConfig.GetString("language");
             try

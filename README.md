@@ -47,7 +47,7 @@ GameGaraj Control Center kendi bilgisayarımda sistemi gereğinden fazla yoruyor
 
 1. [Releases](https://github.com/anildemirel0/gamegaraj-slayer-helper/releases) sayfasından `Slayer-Helper-Windows-x64.zip` dosyasını indir. **Code > Download ZIP** ve "Source code" dosyaları yalnızca kaynak koddur, içlerinde program yoktur.
 2. Zip'i kalıcı bir klasöre çıkar.
-3. `SlayerHelper.exe` dosyasına sağ tıklayıp **Yönetici olarak çalıştır**'ı seç.
+3. `SlayerHelper.exe` dosyasını aç ve Windows'un yönetici izni penceresinde **Evet**'i seç. Fan kontrolü ve otomatik başlatma için bu izin gerekir.
 4. Windows ile açılması için **Başlangıçta Çalıştır** kutusunu işaretle.
 
 Windows 11 (64 bit), [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) ve GameGaraj'ın kendi sürücüleri gerekir. Program imzalı olmadığı için Windows uyarı gösterebilir.

@@ -41,6 +41,26 @@ public class Startup
         return null;
     }
 
+    /// <summary>
+    /// True when the shortcut task exists and starts this very executable.
+    /// </summary>
+    public static bool IsShortcutTaskCurrent()
+    {
+        try
+        {
+            using (TaskService taskService = new TaskService())
+            {
+                var action = taskService.GetTask(shortcutTaskName)?.Definition.Actions.FirstOrDefault() as ExecAction;
+                return action is not null && strExeFilePath.Equals(action.Path, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        catch (Exception e)
+        {
+            Logger.WriteLine("Can't read shortcut task: " + e.Message);
+            return false;
+        }
+    }
+
     public static bool IsScheduled()
     {
         try
@@ -106,6 +126,14 @@ public class Startup
                                 Logger.WriteLine("Can't compare assembly versions: " + ex.Message);
                             }
                         }
+                    }
+
+                    // Created by a copy that ran without administrator rights: the app
+                    // would start at logon unable to drive the fans.
+                    if (AppConfig.IsUniwill() && ProcessHelper.IsUserAdministrator() && task.Definition.Principal.RunLevel != TaskRunLevel.Highest)
+                    {
+                        Logger.WriteLine("Startup task has no administrator rights");
+                        needsReschedule = true;
                     }
 
                     if (needsReschedule)

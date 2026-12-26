@@ -8,6 +8,7 @@ namespace GHelper.Helpers
     {
         private const string ExitEventName = "Global\\GHelperApp-Exit";
         private const string ShowEventName = "Global\\GHelperApp-Show";
+        public const string ElevatedCommand = "elevated";
         private static EventWaitHandle? exitEvent;
         private static EventWaitHandle? showEvent;
         private static long lastAdmin;
@@ -107,6 +108,41 @@ namespace GHelper.Helpers
         /// </summary>
         public static bool StartScheduledShortcut()
         {
+            if (RunShortcutTask()) return true;
+
+            RunAsAdmin("shortcut", force: true);
+            return false;
+        }
+
+        /// <summary>
+        /// Starts an elevated copy of this app when it was opened without administrator
+        /// rights. Fans, the charge limit task and autostart all need them. Uses the
+        /// scheduled task when it already points here (no UAC prompt), asks otherwise.
+        /// Returns false when the user declined, so the app can go on with limited rights.
+        /// </summary>
+        public static bool TryStartElevated()
+        {
+            if (Startup.IsShortcutTaskCurrent() && RunShortcutTask()) return true;
+
+            try
+            {
+                using var proc = Process.Start(new ProcessStartInfo(Application.ExecutablePath, ElevatedCommand)
+                {
+                    UseShellExecute = true,
+                    WorkingDirectory = Application.StartupPath,
+                    Verb = "runas"
+                });
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLine("Running without administrator rights: " + ex.Message);
+                return false;
+            }
+        }
+
+        private static bool RunShortcutTask()
+        {
             try
             {
                 AllowSetForegroundWindow(ASFW_ANY);
@@ -123,14 +159,13 @@ namespace GHelper.Helpers
                 if (proc is not null && proc.WaitForExit(5000) && proc.ExitCode == 0)
                     return true;
 
-                Logger.WriteLine("Shortcut task did not start, falling back to elevation prompt");
+                Logger.WriteLine("Shortcut task did not start");
             }
             catch (Exception ex)
             {
                 Logger.WriteLine("Can't start shortcut task: " + ex.Message);
             }
 
-            RunAsAdmin("shortcut", force: true);
             return false;
         }
 
