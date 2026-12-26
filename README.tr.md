@@ -7,7 +7,7 @@
 **[Windows için indir](https://github.com/anildemirel0/gamegaraj-slayer-helper/releases)** · **[Linux kurulumu](#linux-kurulumu)** · **[Özellikler](#özellikler)**
 
 <p align="center">
-  <img src="docs/slayer-linux.png" alt="Slayer Helper: ana pencere ile Fanlar ve Güç (Linux sürümü)" width="820">
+  <img src="docs/slayer-linux-tr.png" alt="Slayer Helper: ana pencere ile Fanlar ve Güç (Linux sürümü)" width="820">
 </p>
 
 > [!WARNING]
