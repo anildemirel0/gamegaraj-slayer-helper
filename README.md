@@ -61,7 +61,7 @@ To keep two programs from managing the same hardware, Slayer Helper stops GameGa
 > [!NOTE]
 > The Linux app and its installer are currently in Turkish only.
 
-There is also support for ASUS laptops and AMD processors, but it has not been tested on a real computer yet. Details: [linux/README.md](linux/README.md#asus)
+AMD processors are also supported, but this has not been tested on a real computer yet. Details: [linux/README.md](linux/README.md#amd-processors)
 
 **It has only been run and tested on Linux Mint 22.3 (Cinnamon, X11).** Other distributions and desktops are untested, so it is not known whether it works there.
 
@@ -103,7 +103,7 @@ Automatic updates are turned off on this model: the original G-Helper releases d
 ## Not tested yet
 
 - **Windows:** charging actually stopping at 80%, Fn+F5 with the charge limit at 100%, fans under long sustained load.
-- **Linux:** ASUS laptops, AMD processors, distributions other than Linux Mint, switching to Eco and Ultimate, charging actually stopping at 80%.
+- **Linux:** AMD processors, distributions other than Linux Mint, switching to Eco and Ultimate, charging actually stopping at 80%.
 
 ## Credits and license
 

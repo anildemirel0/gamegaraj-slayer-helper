@@ -1,3 +1,3 @@
-"""Slayer Helper: G-Helper'ın GameGaraj Slayer ve ASUS için Linux sürümü."""
+"""Slayer Helper: G-Helper'ın GameGaraj Slayer için Linux sürümü."""
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"

@@ -944,12 +944,9 @@ class FansWindow(Gtk.Window):
         self._updating = True
         try:
             self._set_controls_sensitive(True)
-            caps = status.get("caps") or {}
-            fan_ok = bool(status.get("ec")) and caps.get("fan_curve", True)
-            for widget in (self._fan_check, self._chart, *(b for b, _ in self._preset_buttons)):
-                widget.set_sensitive(fan_ok)
-            for widget in (self._hyst_up, self._hyst_down):
-                widget.set_sensitive(fan_ok and caps.get("hysteresis", True))
+            for widget in (self._fan_check, self._chart, self._hyst_up, self._hyst_down,
+                           *(b for b, _ in self._preset_buttons)):
+                widget.set_sensitive(bool(status.get("ec")))
 
             cmd_mode_changed = mode_id != self._cmd_mode
             self._cmd_mode = mode_id

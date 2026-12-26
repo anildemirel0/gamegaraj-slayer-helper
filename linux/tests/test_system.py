@@ -86,6 +86,17 @@ class SystemTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 system.set_nvidia_service(False)
 
+    def test_amd_boost(self):
+        os.makedirs(os.path.join(self.dir, "cpufreq"))
+        path = os.path.join(self.dir, "cpufreq", "boost")
+        with open(path, "w", encoding="ascii") as f:
+            f.write("1\n")
+        with mock.patch.multiple(system, NO_TURBO=self.dir + "/yok", CPUFREQ=self.dir + "/cpufreq"):
+            system.set_boost(False)
+            self.assertEqual(system.read_text(path), "0")
+            system.set_boost(True)
+            self.assertEqual(system.read_text(path), "1")
+
 
 if __name__ == "__main__":
     unittest.main()

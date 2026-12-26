@@ -7,7 +7,7 @@ The Linux version of the G-Helper port for the GameGaraj Slayer X7T-5060. Made f
 > [!WARNING]
 > **Caution:** Only tested on the Slayer X7T-5060. Do not run it on other models; the program does not block this itself, and it changes hardware settings. There is no warranty.
 
-Fan control, the keyboard backlight and the charge limit may work on Uniwill/Tongfang-based computers and on ASUS laptops. **ASUS and AMD support has not been tested on a real computer yet.** The installer is written for distributions that use `apt` (Linux Mint, Ubuntu, Debian).
+Fan control, the keyboard backlight and the charge limit may work on Uniwill/Tongfang-based computers. Features the computer does not support appear dimmed and are listed at the bottom of the window. **AMD support has not been tested on a real computer yet.** The installer is written for distributions that use `apt` (Linux Mint, Ubuntu, Debian).
 
 ## Installation
 
@@ -44,17 +44,6 @@ Command line: `slayer-helper --mode turbo`, `slayer-helper --cycle-mode`, `slaye
 Not ported because they are specific to Windows: the hibernation timer (the test system has no swap space), closing apps when switching to Eco (the switch requires a restart anyway) and stopping the GameGaraj service.
 
 The Anime Matrix, Aura, ASUS mouse/keyboard, Ally and Ryzen sections were not ported because they are for hardware this laptop does not have.
-
-## ASUS
-
-On ASUS, the Linux kernel's `asus-wmi` driver is used instead of our own module, so Secure Boot needs no extra step.
-
-- **Fan curve:** on models that support custom curves, such as ROG/TUF. The computer itself runs the curve, and the last point is always 100% at 95 °C or below. The hysteresis setting is not used here.
-- **Keyboard brightness and charge limit:** on models the driver supports. Some models only accept limits of 60%, 80% and 100%.
-- **Keyboard color:** only on models that provide `kbd_rgb_mode` (mostly TUF). The color of ROG Aura keyboards controlled over USB does not change.
-- If `asusctl` or ROG Control Center is installed, both manage the same settings; use only one of them.
-
-Features the computer does not support appear dimmed and are listed at the bottom of the window.
 
 ## AMD processors
 

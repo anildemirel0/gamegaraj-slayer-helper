@@ -262,9 +262,8 @@ class ExtraWindow(Gtk.Window):
                 return
 
             cfg = status["config"]
-            caps = status.get("caps") or {}
-            self._bright_slider.set_sensitive(
-                bool(status.get("ec")) and caps.get("keyboard", True))
+            ec_ok = bool(status.get("ec"))
+            self._bright_slider.set_sensitive(ec_ok)
             if not self.app.is_locked("keyboard"):
                 self._bright_slider.set_value(cfg["keyboard"]["brightness"])
 

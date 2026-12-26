@@ -7,7 +7,7 @@ G-Helper'ın GameGaraj Slayer X7T-5060 uyarlamasının Linux sürümü. Linux Mi
 > [!WARNING]
 > **Dikkat:** Yalnızca Slayer X7T-5060 modelinde denendi. Başka modelde çalıştırmayın; program bunu kendisi engellemez ve donanım ayarlarını değiştirir. Garanti yoktur.
 
-Fan, klavye ışığı ve şarj sınırı Uniwill/Tongfang tabanlı bilgisayarlarda ve ASUS dizüstülerde çalışabilir. **ASUS ve AMD desteği gerçek bir bilgisayarda henüz denenmedi.** Kurulum `apt` kullanan dağıtımlar (Linux Mint, Ubuntu, Debian) için yazıldı.
+Fan, klavye ışığı ve şarj sınırı Uniwill/Tongfang tabanlı bilgisayarlarda çalışabilir. Bilgisayarın desteklemediği özellikler pencerede soluk görünür ve altta yazılır. **AMD desteği gerçek bir bilgisayarda henüz denenmedi.** Kurulum `apt` kullanan dağıtımlar (Linux Mint, Ubuntu, Debian) için yazıldı.
 
 ## Kurulum
 
@@ -44,17 +44,6 @@ Komut satırı: `slayer-helper --mode turbo`, `slayer-helper --cycle-mode`, `sla
 Windows'a özgü olduğu için taşınmayanlar: Hazırda Bekleme süresi (bu sistemde takas alanı yok), Eko'ya geçerken uygulama kapatma (geçiş zaten yeniden başlatma ister), GameGaraj servisini durdurma.
 
 Anime Matrix, Aura, ASUS fare/klavye, Ally ve Ryzen bölümleri bu bilgisayarda bulunmayan donanımlar için olduğundan taşınmadı.
-
-## ASUS
-
-ASUS'ta kendi modülümüz yerine Linux çekirdeğinin `asus-wmi` sürücüsü kullanılır; Secure Boot için ek adım gerekmez.
-
-- **Fan eğrisi:** ROG/TUF gibi özel eğriyi destekleyen modellerde. Eğriyi bilgisayarın kendisi yürütür ve son nokta her zaman en geç 95 °C'de %100'dür. Histerezis ayarı burada kullanılmaz.
-- **Klavye parlaklığı ve şarj sınırı:** sürücünün desteklediği modellerde. Bazı modeller yalnızca %60, %80 ve %100 sınırını kabul eder.
-- **Klavye rengi:** yalnızca `kbd_rgb_mode` sunan modellerde (çoğunlukla TUF). USB üzerinden yönetilen ROG Aura klavyelerin rengi değişmez.
-- `asusctl` ya da ROG Control Center kuruluysa ikisi aynı ayarları yönetir; yalnızca birini kullan.
-
-Bilgisayarın desteklemediği özellikler pencerede soluk görünür ve altta yazılır.
 
 ## AMD işlemciler
 

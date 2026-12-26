@@ -17,7 +17,6 @@ fi
 
 uniwill=0
 if compgen -G '/sys/bus/acpi/devices/INOU0000:*' >/dev/null; then uniwill=1; fi
-vendor="$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || true)"
 
 here="$(cd "$(dirname "$0")" && pwd)"
 lib=/usr/local/lib/slayer-helper
@@ -88,10 +87,8 @@ rm -rf "$src" /etc/modules-load.d/slayer-ec.conf
 reboot_needed=0
 if ((uniwill)); then
     install_module
-elif [[ ${vendor^^} == ASUS* ]]; then
-    echo "    gerekmiyor: ASUS için çekirdeğin kendi sürücüsü kullanılacak"
 else
-    echo "    UYARI: Uniwill ya da ASUS donanımı yok; fan, klavye ve şarj sınırı çalışmaz." >&2
+    echo "    UYARI: Uniwill denetleyicisi yok; fan, klavye ve şarj sınırı çalışmaz." >&2
 fi
 
 systemctl daemon-reload
