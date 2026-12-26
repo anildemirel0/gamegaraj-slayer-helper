@@ -3,9 +3,16 @@
 set -euo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "Root gerekli: sudo ./install.sh" >&2; exit 1; }
-if [[ "$(cat /sys/class/dmi/id/product_name)" != "SLAYER X7T-5060" ]]; then
-    echo "Bu sürüm yalnızca Slayer X7T-5060 içindir." >&2
-    exit 1
+model="$(cat /sys/class/dmi/id/product_name 2>/dev/null || true)"
+if [[ $model != "SLAYER X7T-5060" ]]; then
+    cat >&2 <<MSG
+
+DİKKAT: Yalnızca Slayer X7T-5060 modelinde denendi. Bu bilgisayar: ${model:-bilinmiyor}
+Program başka modelde çalışmayı engellemez ve donanım ayarlarını değiştirir.
+Garanti yoktur. Vazgeçmek için şimdi Ctrl+C'ye bas (10 saniye).
+
+MSG
+    sleep 10
 fi
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -57,6 +64,8 @@ sb_state="$(mokutil --sb-state 2>&1 || true)"
 key_state="$(mokutil --test-key "$mok" 2>&1 || true)"
 if modprobe slayer_ec; then
     echo "    modül yüklendi"
+elif ! compgen -G '/sys/bus/acpi/devices/INOU0000:*' >/dev/null; then
+    echo "    UYARI: bu bilgisayarda Uniwill denetleyicisi yok; fan, klavye ve şarj sınırı çalışmaz." >&2
 elif [[ $sb_state == *"SecureBoot enabled"* && $key_state == *"is not enrolled"* ]]; then
     reboot_needed=1
     cat <<'MSG'

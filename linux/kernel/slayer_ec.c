@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Restricted EC access for the GameGaraj Slayer X7T-5060 (Uniwill platform).
+ * Restricted EC access for Uniwill laptops, only verified on the GameGaraj
+ * Slayer X7T-5060. Other models load with a warning.
  *
  * /dev/slayer_ec (root only): the file offset is the EC address, each byte read
  * or written is one register. Only registers verified by the Windows port are
@@ -54,10 +55,6 @@
 
 #define FAN_WATCHDOG_SECONDS	10
 #define FAN_RENEW_SECONDS	(50 * 60)
-
-static bool force;
-module_param(force, bool, 0444);
-MODULE_PARM_DESC(force, "Load on machines other than the Slayer X7T-5060");
 
 static struct acpi_device *ec_adev;
 static DEFINE_MUTEX(ec_lock);
@@ -435,9 +432,6 @@ static int __init slayer_ec_init(void)
 	int ret = -ENODEV;
 	u8 project;
 
-	if (!force && !dmi_check_system(ec_dmi_table))
-		return -ENODEV;
-
 	ec_adev = acpi_dev_get_first_match_dev(EC_HID, NULL, -1);
 	if (!ec_adev)
 		return -ENODEV;
@@ -452,6 +446,8 @@ static int __init slayer_ec_init(void)
 	if (ret)
 		goto err_put;
 
+	if (!dmi_check_system(ec_dmi_table))
+		pr_warn("slayer_ec: untested model, only verified on the Slayer X7T-5060\n");
 	if (!wmi_has_guid(EC_WMI_GUID))
 		pr_warn("slayer_ec: WMI mailbox missing\n");
 

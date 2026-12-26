@@ -2,6 +2,11 @@
 
 G-Helper'ın GameGaraj Slayer X7T-5060 uyarlamasının Linux sürümü. Linux Mint 22.3 (Cinnamon, X11) için hazırlandı.
 
+> [!WARNING]
+> **Dikkat:** Yalnızca Slayer X7T-5060 modelinde denendi. Başka modelde çalıştırmayın; program bunu kendisi engellemez ve donanım ayarlarını değiştirir. Garanti yoktur.
+
+Fan, klavye ışığı ve şarj sınırı yalnızca Uniwill/Tongfang tabanlı bilgisayarlarda çalışabilir. Kurulum `apt` kullanan dağıtımlar (Linux Mint, Ubuntu, Debian) için yazıldı.
+
 ## Kurulum
 
 ```bash
@@ -44,7 +49,7 @@ Pencere kapalıyken arayüz ve servis birlikte bir çekirdeğin yaklaşık %0,05
 
 ## Güvenlik
 
-- Modül yalnızca bu modelde yüklenir ve yalnızca doğrulanmış EC adreslerine, sınırlı değerler yazar.
+- Modül yalnızca Slayer X7T-5060'ta doğrulanmış EC adreslerine, sınırlı değerler yazar. Başka modelde bu adreslerin anlamı farklı olabilir.
 - Servis kapanır, çöker ya da 10 saniye yanıt vermezse ve uykuya geçerken modül fanı fabrika kontrolüne döndürür.
 - 95 °C ve üzerinde özel eğri ne olursa olsun fan %100 çalışır.
 

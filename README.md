@@ -9,7 +9,7 @@
 </p>
 
 > [!WARNING]
-> Bu yazılım bilgisayarın gömülü denetleyicisine (EC) yazar. **Yalnızca Slayer X7T-5060'ta denendi**, başka modelde kullanma. Linux kurulumu başka modelde çalışmayı reddeder; Windows sürümü bunu kendisi engellemez. Kullanım sorumluluğu sana aittir, hiçbir garanti verilmez.
+> Bu yazılım bilgisayarın gömülü denetleyicisine (EC) yazar. **Yalnızca Slayer X7T-5060'ta denendi**, başka modelde kullanma. Program bunu kendisi engellemez ve donanım ayarlarını değiştirir. Kullanım sorumluluğu sana aittir, hiçbir garanti verilmez.
 
 ## Neden Slayer Helper?
 

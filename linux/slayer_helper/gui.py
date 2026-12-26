@@ -151,6 +151,15 @@ def _bind_hover(widget, on_enter, on_leave):
     widget.connect("leave-notify-event", lambda *_: on_leave() or False)
 
 
+def model_name():
+    """Bilgisayarın kendi bildirdiği model adı."""
+    try:
+        with open("/sys/class/dmi/id/product_name", encoding="utf-8") as f:
+            return f.read().strip().title() or "Slayer Helper"
+    except OSError:
+        return "Slayer Helper"
+
+
 class SlayerApp(Gtk.Application):
     def __init__(self, hidden=False, action=None):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
@@ -414,7 +423,7 @@ class SlayerApp(Gtk.Application):
     # --- ana pencere kurulumu ---
 
     def _build_window(self):
-        win = Gtk.ApplicationWindow(application=self, title="G-Helper - Slayer X7T-5060")
+        win = Gtk.ApplicationWindow(application=self, title=f"G-Helper - {model_name()}")
         win.set_icon_name(ICON_NAME)
         win.set_resizable(False)
         win.set_keep_above(bool(self.prefs.get("topmost")))
