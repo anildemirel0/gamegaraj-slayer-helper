@@ -1,1 +1,7 @@
-Please, feel free to contribute. Especially if you own model differnt from G14 2022 and can offer extra features or support.
+# Katkı / Contributing
+
+- Linux: `cd linux && python3 -m unittest discover -s tests`
+- Windows: `dotnet build app/GHelper.sln` (.NET 10)
+
+Yeni bir EC adresi yazılabilir yapılmadan önce gerçek donanımda ölçülmüş olmalı.
+Do not make a new EC register writable unless it was verified on real hardware.

@@ -1,16 +1,5 @@
-# Security Policy
+# Güvenlik / Security
 
-## Supported Versions
+Güvenlik açıklarını herkese açık konu açmadan, GitHub'daki **Security > Report a vulnerability** bölümünden bildir.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 0.200+   | :white_check_mark: |
-| < 0.200  | :x:                |
-
-## Reporting a Vulnerability
-
-Use this section to tell people how to report a vulnerability.
-
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Please report vulnerabilities privately through **Security > Report a vulnerability** on GitHub.

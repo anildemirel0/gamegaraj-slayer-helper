@@ -369,3 +369,17 @@ FodyWeavers.xsd
 
 tools/
 app/*.lscache
+
+# Kişisel yedekler ve yapay zekâ çalışma notları
+PilYedek/
+.ai/
+.claude/
+
+# Çekirdek modülü derleme çıktıları
+*.ko
+*.o
+*.mod
+*.mod.c
+.*.cmd
+Module.symvers
+modules.order
