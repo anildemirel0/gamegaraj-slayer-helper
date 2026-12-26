@@ -7,6 +7,8 @@
 | **Linux** (Slayer Helper) | [`linux/`](linux/) | Python, GTK 3, çekirdek modülü |
 | **Windows** (Slayer Helper) | [`app/`](app/) | C#, .NET 10, Windows Forms |
 
+**Windows için indir:** [Releases](https://github.com/anildemirel0/gamegaraj-slayer-helper/releases) sayfasındaki `Slayer-Helper-Windows-x64.zip` · **Linux için:** [kurulum komutları](#linux-kurulumu)
+
 *English: an unofficial port of G-Helper to the GameGaraj Slayer X7T-5060 (Uniwill/Tongfang) laptop, for Windows and Linux. The Linux app is a rewrite with the same look; its interface is in Turkish.*
 
 <p align="center">
@@ -37,6 +39,15 @@ sudo ./install.sh
 ```
 
 Secure Boot, özellik ayrıntıları, komut satırı ve kaldırma için: [linux/README.md](linux/README.md)
+
+## Windows kurulumu
+
+1. [Releases](https://github.com/anildemirel0/gamegaraj-slayer-helper/releases) sayfasından `Slayer-Helper-Windows-x64.zip` dosyasını indir. **Code > Download ZIP** ve "Source code" dosyaları yalnızca kaynak koddur, içlerinde program yoktur.
+2. Zip'i kalıcı bir klasöre çıkar.
+3. `SlayerHelper.exe` dosyasına sağ tıklayıp **Yönetici olarak çalıştır**'ı seç.
+4. Windows ile açılması için **Başlangıçta Çalıştır** kutusunu işaretle.
+
+Windows 11 (64 bit), [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) ve GameGaraj'ın kendi sürücüleri gerekir. Program imzalı olmadığı için Windows uyarı gösterebilir.
 
 ## Windows sürümünü derleme
 
