@@ -1,4 +1,4 @@
-"""Kullanıcı oturumuna ait ayarlar ve Win+F5 eylemleri (root gerekmez)."""
+"""Kullanıcı oturumuna ait ayarlar ve Fn+F5 eylemleri (root gerekmez)."""
 
 import json
 import os
@@ -52,8 +52,8 @@ _MEDIA = _KEYS + ".media-keys"
 _CUSTOM = _KEYS + ".custom-keybinding"
 _CUSTOM_ID = "slayer-fnf5"
 _CUSTOM_PATH = f"/org/cinnamon/desktop/keybindings/custom-keybindings/{_CUSTOM_ID}/"
-# Fn+F5 kullanılamaz: klavye denetleyicisi Fn basılıyken F5'i hiçbir kanala iletmiyor.
-_KEY = "<Super>F5"
+# Fn+F5'i slayer_ec modülü XF86TouchpadToggle olarak iletir; Win+F5 yedek kısayoldur.
+_BINDINGS = ["XF86TouchpadToggle", "<Super>F5"]
 _POWER = "org.cinnamon.settings-daemon.plugins.power"
 _LID = "lid-close-suspend-with-external-monitor"
 
@@ -102,23 +102,23 @@ def _settings(schema, path=None):
 
 
 def bind_key(action):
-    """Win+F5'i masaüstüne bağlar. touchpad: Cinnamon'un kendi işlevi."""
+    """Fn+F5 ve Win+F5'i masaüstüne bağlar. touchpad: Cinnamon'un kendi işlevi."""
     media, keys = _settings(_MEDIA), _settings(_KEYS)
     if media is None or keys is None:
         raise RuntimeError("Tuş ataması yalnızca Cinnamon masaüstünde çalışır")
-    toggle = [k for k in media.get_strv("touchpad-toggle") if k != _KEY]
+    toggle = [k for k in media.get_strv("touchpad-toggle") if k not in _BINDINGS]
     custom = [k for k in keys.get_strv("custom-list") if k != _CUSTOM_ID]
     if action == "touchpad":
-        media.set_strv("touchpad-toggle", toggle + [_KEY])
+        media.set_strv("touchpad-toggle", _BINDINGS + toggle)
         if len(custom) != len(keys.get_strv("custom-list")):
             keys.set_strv("custom-list", custom)
             _settings(_CUSTOM, _CUSTOM_PATH).set_strv("binding", [])
     else:
         media.set_strv("touchpad-toggle", toggle)
         item = _settings(_CUSTOM, _CUSTOM_PATH)
-        item.set_string("name", "Slayer Helper Win+F5")
+        item.set_string("name", "Slayer Helper Fn+F5")
         item.set_string("command", "slayer-helper --key")
-        item.set_strv("binding", [_KEY])
+        item.set_strv("binding", _BINDINGS)
         keys.set_strv("custom-list", custom + [_CUSTOM_ID])
     Gio.Settings.sync()
 

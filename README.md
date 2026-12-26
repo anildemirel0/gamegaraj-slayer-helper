@@ -49,7 +49,7 @@ Bu modelde otomatik güncelleme kapalıdır: orijinal G-Helper sürümleri Slaye
 
 ## Bilinen sınırlar
 
-- Klavye **Fn+F5**'i bilgisayara iletmiyor, yerine **Win+F5** kullanılıyor.
+- Windows sürümünde **Fn+F5** yerine **Win+F5** kullanılıyor; Linux'ta ikisi de çalışır.
 - Linux'ta Eko ve Ultimate geçişi yeniden başlatma ister.
 - Yer paylaşımı FPS göstermez.
 - Linux'ta kısayol ve klavye ışığı zaman aşımı Cinnamon'a, ekran hızı X11'e bağlıdır.

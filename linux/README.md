@@ -27,7 +27,7 @@ Kaldırmak için: `sudo ./uninstall.sh`
 | CPU Artışı | `intel_pstate/no_turbo` |
 | FN-Lock, klavye ışığı zaman aşımı | `slayer_ec` modülü (EC) |
 | Ekran yenileme hızı | `xrandr` |
-| Win+F5 (touchpad ya da seçilen eylem) | Cinnamon kısayolu; Fn+F5'i donanım iletmiyor |
+| Fn+F5 (touchpad ya da seçilen eylem) | `slayer_ec` modülü ve Cinnamon kısayolu; Win+F5 de çalışır |
 | Yer paylaşımı | GTK penceresi, dört köşeden biri; FPS göstermez |
 | Mod komutu | Moda geçince kendi komutun, senin yetkinle çalışır (uygulama açıkken) |
 | Termal kayıt ve rapor | CSV dosyası |

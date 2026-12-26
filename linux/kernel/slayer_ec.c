@@ -12,6 +12,9 @@
  * Writing 30..200 to 0x1804 drives both fans, writing 0 returns them to the
  * firmware. They also return when the device is closed, before suspend, and when
  * no value was written for FAN_WATCHDOG_SECONDS.
+ *
+ * Fn+F5 and a few other Fn keys are only reported (as WMI events) while the EC
+ * is in manual mode, so the module turns that on and reports them as key presses.
  */
 #include <linux/acpi.h>
 #include <linux/atomic.h>
@@ -19,6 +22,7 @@
 #include <linux/bits.h>
 #include <linux/dmi.h>
 #include <linux/fs.h>
+#include <linux/input.h>
 #include <linux/miscdevice.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
@@ -32,6 +36,12 @@
 #define EC_WMI_METHOD		4
 #define EC_WMI_ERROR		0xfefefefeU
 #define EC_SPACE		0x2000
+
+#define EC_EVENT_GUID		"ABBC0F72-8EA1-11D1-00A0-C90629100000"
+#define EC_EVENT_RFKILL		0xa4
+#define EC_EVENT_FN_F5		0xb7
+#define EC_AP_OEM		0x0741
+#define EC_AP_OEM_MANUAL	BIT(0)
 
 #define EC_CHARGE_STORED	0x087f
 
@@ -55,6 +65,7 @@ static atomic_t ec_opened = ATOMIC_INIT(0);
 static bool fan_manual;
 static bool suspending;
 static unsigned long fan_renew_at;
+static struct input_dev *hotkeys;
 
 static void fan_watchdog_fn(struct work_struct *work);
 static DECLARE_DELAYED_WORK(fan_watchdog, fan_watchdog_fn);
@@ -225,6 +236,77 @@ static void fan_watchdog_fn(struct work_struct *work)
 	ec_release_fan("service stopped responding");
 }
 
+static void hotkey_notify(union acpi_object *obj, void *context)
+{
+	unsigned int key;
+
+	if (!obj || obj->type != ACPI_TYPE_INTEGER)
+		return;
+
+	switch (obj->integer.value) {
+	case EC_EVENT_FN_F5:
+		key = KEY_F21;		/* XF86TouchpadToggle; X11 cannot see codes above 247 */
+		break;
+	case EC_EVENT_RFKILL:
+		key = KEY_RFKILL;
+		break;
+	default:
+		pr_debug("slayer_ec: event 0x%llx\n", obj->integer.value);
+		return;
+	}
+	input_report_key(hotkeys, key, 1);
+	input_sync(hotkeys);
+	input_report_key(hotkeys, key, 0);
+	input_sync(hotkeys);
+}
+
+static int hotkey_set_manual(bool enable)
+{
+	int ret;
+
+	mutex_lock(&ec_lock);
+	ret = ec_update_bits(EC_AP_OEM, EC_AP_OEM_MANUAL, enable);
+	mutex_unlock(&ec_lock);
+	return ret;
+}
+
+/* Failure is not fatal: fans and keyboard work without the hotkeys. */
+static void hotkey_init(void)
+{
+	hotkeys = input_allocate_device();
+	if (!hotkeys)
+		return;
+	hotkeys->name = "Slayer X7T-5060 hotkeys";
+	hotkeys->phys = "slayer_ec/input0";
+	hotkeys->id.bustype = BUS_HOST;
+	input_set_capability(hotkeys, EV_KEY, KEY_F21);
+	input_set_capability(hotkeys, EV_KEY, KEY_RFKILL);
+	if (input_register_device(hotkeys)) {
+		input_free_device(hotkeys);
+		goto err;
+	}
+	if (ACPI_FAILURE(wmi_install_notify_handler(EC_EVENT_GUID, hotkey_notify, NULL)))
+		goto err_unregister;
+	if (!hotkey_set_manual(true))
+		return;
+
+	wmi_remove_notify_handler(EC_EVENT_GUID);
+err_unregister:
+	input_unregister_device(hotkeys);
+err:
+	hotkeys = NULL;
+	pr_warn("slayer_ec: Fn hotkeys not available\n");
+}
+
+static void hotkey_exit(void)
+{
+	if (!hotkeys)
+		return;
+	hotkey_set_manual(false);
+	wmi_remove_notify_handler(EC_EVENT_GUID);
+	input_unregister_device(hotkeys);
+}
+
 static int ec_pm_notify(struct notifier_block *nb, unsigned long event, void *data)
 {
 	bool prepare = event == PM_SUSPEND_PREPARE || event == PM_HIBERNATION_PREPARE;
@@ -234,6 +316,8 @@ static int ec_pm_notify(struct notifier_block *nb, unsigned long event, void *da
 	mutex_unlock(&ec_lock);
 	if (prepare)
 		ec_release_fan("suspending");
+	else if (hotkeys)
+		hotkey_set_manual(true);	/* the EC may forget it during sleep */
 	return NOTIFY_DONE;
 }
 
@@ -371,9 +455,11 @@ static int __init slayer_ec_init(void)
 	if (!wmi_has_guid(EC_WMI_GUID))
 		pr_warn("slayer_ec: WMI mailbox missing\n");
 
+	hotkey_init();
+
 	ret = register_pm_notifier(&ec_pm_nb);
 	if (ret)
-		goto err_put;
+		goto err_hotkeys;
 
 	ret = misc_register(&ec_misc);
 	if (ret)
@@ -384,6 +470,8 @@ static int __init slayer_ec_init(void)
 
 err_pm:
 	unregister_pm_notifier(&ec_pm_nb);
+err_hotkeys:
+	hotkey_exit();
 err_put:
 	acpi_dev_put(ec_adev);
 	return ret;
@@ -393,6 +481,7 @@ static void __exit slayer_ec_exit(void)
 {
 	misc_deregister(&ec_misc);
 	unregister_pm_notifier(&ec_pm_nb);
+	hotkey_exit();
 	ec_release_fan("unloading");
 	cancel_delayed_work_sync(&fan_watchdog);
 	acpi_dev_put(ec_adev);
