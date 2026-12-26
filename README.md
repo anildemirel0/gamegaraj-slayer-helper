@@ -1,32 +1,56 @@
-# Slayer Helper: GameGaraj Slayer X7T-5060
+# Slayer Helper
 
-[G-Helper](https://github.com/seerge/g-helper)'ın **GameGaraj Slayer X7T-5060** (Uniwill / Tongfang) dizüstü bilgisayarı için gayriresmî uyarlaması. İki sürümü var:
+**GameGaraj Slayer X7T-5060 için hafif, açık kaynaklı kontrol uygulaması.** Fanları, performans modlarını, şarj sınırını ve klavye ışığını tek küçük pencereden yönetir. Windows ve Linux'ta çalışır.
 
-| Sürüm | Klasör | Teknoloji |
-|---|---|---|
-| **Linux** (Slayer Helper) | [`linux/`](linux/) | Python, GTK 3, çekirdek modülü |
-| **Windows** (Slayer Helper) | [`app/`](app/) | C#, .NET 10, Windows Forms |
-
-**Windows için indir:** [Releases](https://github.com/anildemirel0/gamegaraj-slayer-helper/releases) sayfasındaki `Slayer-Helper-Windows-x64.zip` · **Linux için:** [kurulum komutları](#linux-kurulumu)
-
-*English: an unofficial port of G-Helper to the GameGaraj Slayer X7T-5060 (Uniwill/Tongfang) laptop, for Windows and Linux. The Linux app is a rewrite with the same look; its interface is in Turkish.*
+**[Windows için indir](https://github.com/anildemirel0/gamegaraj-slayer-helper/releases)** · **[Linux kurulumu](#linux-kurulumu)** · **[Özellikler](#özellikler)**
 
 <p align="center">
-  <img src="docs/slayer-linux.png" alt="Linux sürümü: ana pencere ile Fanlar ve Güç" width="820">
+  <img src="docs/slayer-linux.png" alt="Slayer Helper: ana pencere ile Fanlar ve Güç (Linux sürümü)" width="820">
 </p>
 
 > [!WARNING]
-> Bu yazılım bilgisayarın gömülü denetleyicisine (EC) yazar. **Yalnızca Slayer X7T-5060'ta denendi**, başka modelde kullanma. Linux kurulumu başka modelde çalışmayı reddeder. Kullanım sorumluluğu sana aittir, hiçbir garanti verilmez.
+> Bu yazılım bilgisayarın gömülü denetleyicisine (EC) yazar. **Yalnızca Slayer X7T-5060'ta denendi**, başka modelde kullanma. Linux kurulumu başka modelde çalışmayı reddeder; Windows sürümü bunu kendisi engellemez. Kullanım sorumluluğu sana aittir, hiçbir garanti verilmez.
+
+## Neden Slayer Helper?
+
+GameGaraj Control Center kendi bilgisayarımda sistemi gereğinden fazla yoruyor, arka planda çok kaynak kullanıyordu. Fan hızını ya da şarj sınırını ayarlamak için bu kadar yük gerekmemeli. Bu yüzden [G-Helper](https://github.com/seerge/g-helper)'ı temel alıp bu bilgisayara uyarladım; aynı temel işleri yapan, arka planda neredeyse fark edilmeyen bir uygulama ortaya çıktı. Herkes kullanabilsin diye açık kaynak olarak paylaşıyorum.
+
+- **Hafif:** Kaynak kullanımını olabildiğince düşük tutmak bu uygulamanın ilk hedefi. Ölçümler aşağıda.
+- **Sade:** Windows'ta kurulum sihirbazı ve hesap açma yok. Modlar, fanlar ve şarj sınırı tek pencerede.
+- **Kontrol sende:** Fan eğrisini, güç sınırlarını ve modları kendine göre ayarlarsın.
+- **Güvenli fan kontrolü:** Uygulama çökerse fanlar bilgisayarın kendi kontrolüne döner.
+- **Açık kaynak:** Kodun tamamı burada. İnceleyebilir, değiştirebilir ve katkıda bulunabilirsin.
+
+### Kaynak kullanımı
+
+| Sürüm | İşlemci | Bellek |
+|---|---|---|
+| **Windows** | Bir çekirdeğin yaklaşık %0,5'i (toplam işlemcinin yaklaşık %0,02'si) | Yaklaşık 46 MB |
+| **Linux** | Bir çekirdeğin yaklaşık %0,05'i | Ölçülmedi |
+
+<sub>Slayer X7T-5060'ta ölçüldü. Windows: özel fan eğrisi çalışırken 50 saniyelik ortalama, fan koruma süreci dahil. Linux: pencere kapalı, özel fan eğrisi kapalı. Koşullar farklı olduğu için iki satır birbiriyle karşılaştırılmamalı; sonuç kullanıma göre değişir.</sub>
 
 ## Özellikler
 
-- Sessiz / Dengeli / Turbo ve kendi modların; prizde ve pilde otomatik geçiş
-- 8 noktalı fan eğrisi (uygulama çökerse fanlar bilgisayara geri verilir), CPU güç sınırı (PL1/PL2), CPU artışı, GPU frekans ayarı
-- Eko / Standart / Ultimate / İyileştirilmiş ekran kartı modları
-- Pil şarj sınırı, klavye rengi ve parlaklığı, FN-Lock
-- **Fn+F5** ve **Win+F5** ile touchpad'i açıp kapatma
-- 60 / 180 Hz geçişi, yer paylaşımı, termal kayıt ve rapor
-- Arka planda çok hafif: pencere kapalıyken bir çekirdeğin yaklaşık %0,05'i
+| | |
+|---|---|
+| **Performans** | Sessiz, Dengeli, Turbo ve kendi modların; prizde ve pilde otomatik geçiş |
+| **Fanlar** | 8 noktalı fan eğrisi, fan devri ve sıcaklık takibi |
+| **Güç** | CPU güç sınırı (PL1/PL2), CPU artışı, GPU frekans ayarı |
+| **Ekran kartı** | Eko, Standart, Ultimate ve İyileştirilmiş modlar |
+| **Pil** | Şarj sınırı |
+| **Klavye** | Renk, parlaklık, FN-Lock; **Fn+F5** ve **Win+F5** ile touchpad'i açıp kapatma |
+| **Ekran** | 60 / 180 Hz geçişi |
+| **İzleme** | Yer paylaşımı, termal kayıt ve rapor |
+
+## Windows kurulumu
+
+1. [Releases](https://github.com/anildemirel0/gamegaraj-slayer-helper/releases) sayfasından `Slayer-Helper-Windows-x64.zip` dosyasını indir. **Code > Download ZIP** ve "Source code" dosyaları yalnızca kaynak koddur, içlerinde program yoktur.
+2. Zip'i kalıcı bir klasöre çıkar.
+3. `SlayerHelper.exe` dosyasına sağ tıklayıp **Yönetici olarak çalıştır**'ı seç.
+4. Windows ile açılması için **Başlangıçta Çalıştır** kutusunu işaretle.
+
+Windows 11 (64 bit), [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) ve GameGaraj'ın kendi sürücüleri gerekir. Program imzalı olmadığı için Windows uyarı gösterebilir.
 
 ## Linux kurulumu
 
@@ -40,14 +64,14 @@ sudo ./install.sh
 
 Secure Boot, özellik ayrıntıları, komut satırı ve kaldırma için: [linux/README.md](linux/README.md)
 
-## Windows kurulumu
+## Sürümler
 
-1. [Releases](https://github.com/anildemirel0/gamegaraj-slayer-helper/releases) sayfasından `Slayer-Helper-Windows-x64.zip` dosyasını indir. **Code > Download ZIP** ve "Source code" dosyaları yalnızca kaynak koddur, içlerinde program yoktur.
-2. Zip'i kalıcı bir klasöre çıkar.
-3. `SlayerHelper.exe` dosyasına sağ tıklayıp **Yönetici olarak çalıştır**'ı seç.
-4. Windows ile açılması için **Başlangıçta Çalıştır** kutusunu işaretle.
+| Sürüm | Klasör | Teknoloji |
+|---|---|---|
+| **Windows** | [`app/`](app/) | C#, .NET 10, Windows Forms |
+| **Linux** | [`linux/`](linux/) | Python, GTK 3, çekirdek modülü |
 
-Windows 11 (64 bit), [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) ve GameGaraj'ın kendi sürücüleri gerekir. Program imzalı olmadığı için Windows uyarı gösterebilir.
+*English: Slayer Helper is a lightweight, open-source control app for the GameGaraj Slayer X7T-5060 (Uniwill/Tongfang) laptop, for Windows and Linux. It is an unofficial port of [G-Helper](https://github.com/seerge/g-helper), made as a lighter alternative to the vendor's control center. The Linux interface is in Turkish.*
 
 ## Windows sürümünü derleme
 
@@ -71,7 +95,7 @@ Bu modelde otomatik güncelleme kapalıdır: orijinal G-Helper sürümleri Slaye
 
 ## Henüz denenmeyenler
 
-- **Windows:** şarj sınırı %100 iken Fn+F5, uzun süreli yük altında fanlar.
+- **Windows:** şarjın %80'de durması, şarj sınırı %100 iken Fn+F5, uzun süreli yük altında fanlar.
 - **Linux:** Eko ve Ultimate geçişi, şarjın %80'de durması.
 
 ## Teşekkür ve lisans
