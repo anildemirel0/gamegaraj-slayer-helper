@@ -5,6 +5,7 @@ import json
 import sys
 
 from . import client
+from .i18n import _
 
 
 def _label(data):
@@ -15,11 +16,11 @@ def _label(data):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="slayer-helper", description="Slayer Helper")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--hidden", action="store_true", help="yalnızca tepsi simgesiyle başlat")
-    group.add_argument("--mode", metavar="MOD", help="performans modunu değiştir")
-    group.add_argument("--cycle-mode", action="store_true", help="sonraki performans moduna geç")
-    group.add_argument("--status", action="store_true", help="durumu JSON olarak yazdır")
-    group.add_argument("--key", action="store_true", help="Fn+F5'e atanmış eylemi çalıştır")
+    group.add_argument("--hidden", action="store_true", help=_("yalnızca tepsi simgesiyle başlat"))
+    group.add_argument("--mode", metavar=_("MOD"), help=_("performans modunu değiştir"))
+    group.add_argument("--cycle-mode", action="store_true", help=_("sonraki performans moduna geç"))
+    group.add_argument("--status", action="store_true", help=_("durumu JSON olarak yazdır"))
+    group.add_argument("--key", action="store_true", help=_("Fn+F5'e atanmış eylemi çalıştır"))
     args = parser.parse_args(argv)
 
     if args.key:

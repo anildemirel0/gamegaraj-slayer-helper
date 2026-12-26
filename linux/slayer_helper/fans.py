@@ -9,22 +9,23 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango
 
 from . import config, curve, nvidia, widgets
+from .i18n import _
 from .report import ReportWindow
 from .thermal import ThermalLog, format_elapsed
 
-HYST_LABELS = ("Çok düşük", "Düşük", "Orta", "Yüksek", "Çok yüksek")
+HYST_LABELS = (_("Çok düşük"), _("Düşük"), _("Orta"), _("Yüksek"), _("Çok yüksek"))
 PROFILES = [
-    ("power-saver", "En İyi Güç Verimliliği"),
-    ("balanced", "Dengeli"),
-    ("performance", "En İyi Performans"),
+    ("power-saver", _("En İyi Güç Verimliliği")),
+    ("balanced", _("Dengeli")),
+    ("performance", _("En İyi Performans")),
 ]
-BOOST_ITEMS = [("off", "Devre dışı"), ("on", "Etkin")]
+BOOST_ITEMS = [("off", _("Devre dışı")), ("on", _("Etkin"))]
 
 # app/Fans.cs 58-60. satır: ilk 8 bayt sıcaklık, son 8 bayt fan yüzdesi
 PRESETS = [
-    ("Sessiz", [[30, 2], [45, 6], [55, 10], [65, 16], [73, 24], [80, 32], [90, 45], [100, 70]]),
-    ("Dengeli", [[30, 8], [45, 16], [55, 24], [65, 32], [73, 42], [80, 52], [90, 68], [100, 85]]),
-    ("Serin", [[30, 10], [45, 22], [55, 34], [65, 48], [73, 60], [80, 72], [90, 90], [100, 100]]),
+    (_("Sessiz"), [[30, 2], [45, 6], [55, 10], [65, 16], [73, 24], [80, 32], [90, 45], [100, 70]]),
+    (_("Dengeli"), [[30, 8], [45, 16], [55, 24], [65, 32], [73, 42], [80, 52], [90, 68], [100, 85]]),
+    (_("Serin"), [[30, 10], [45, 22], [55, 34], [65, 48], [73, 60], [80, 72], [90, 90], [100, 100]]),
 ]
 
 
@@ -294,7 +295,7 @@ class FanCurveChart(Gtk.DrawingArea):
 
         cr.set_font_size(10)
         for duty in (0, 20, 40, 60, 80, 100):
-            _, y = self._to_xy(self.TEMP_MIN_X, duty, x0, y0, w, h)
+            _w, y = self._to_xy(self.TEMP_MIN_X, duty, x0, y0, w, h)
             cr.set_source_rgb(*grid)
             cr.set_line_width(1)
             cr.move_to(x0, y)
@@ -307,7 +308,7 @@ class FanCurveChart(Gtk.DrawingArea):
             cr.show_text(txt)
 
         for temp in range(20, 101, 10):
-            x, _ = self._to_xy(temp, 0, x0, y0, w, h)
+            x, _w = self._to_xy(temp, 0, x0, y0, w, h)
             cr.set_source_rgb(*grid)
             cr.set_line_width(1)
             cr.move_to(x, y0)
@@ -326,7 +327,7 @@ class FanCurveChart(Gtk.DrawingArea):
         # Anlık sıcaklık çizgisi
         if self._current_temp is not None:
             ct = max(self.TEMP_MIN_X, min(self.TEMP_MAX_X, self._current_temp))
-            tx, _ = self._to_xy(ct, 0, x0, y0, w, h)
+            tx, _w = self._to_xy(ct, 0, x0, y0, w, h)
             cr.save()
             cr.set_source_rgba(*fore, 0.55)
             cr.set_dash([3, 3])
@@ -362,7 +363,7 @@ class FanCurveChart(Gtk.DrawingArea):
 
         if active is not None:
             t, d = self._points[active]
-            tip = f"{t}°C  %{d}"
+            tip = _(f"{t}°C  %{d}")
             ext = cr.text_extents(tip)
             cx, cy = coords[active]
             tx = max(x0 + 4, min(x0 + w - ext.width - 4, cx - ext.width / 2))
@@ -375,7 +376,7 @@ class FanCurveChart(Gtk.DrawingArea):
 
 class FansWindow(Gtk.Window):
     def __init__(self, app):
-        super().__init__(title="Fanlar ve Güç")
+        super().__init__(title=_("Fanlar ve Güç"))
         self._app = app
         self._updating = False
         self._mode = "balanced"
@@ -479,12 +480,12 @@ class FansWindow(Gtk.Window):
     def _build_cpu_panel(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
 
-        hdr, _ = widgets.header("gauge", "Güç Modu")
+        hdr, _w = widgets.header("gauge", _("Güç Modu"))
         box.pack_start(hdr, False, False, 0)
         self._profile_combo = widgets.combo(PROFILES, lambda *_: self._send_cpu())
         box.pack_start(self._profile_combo, False, False, 0)
 
-        hdr, _ = widgets.header("boost", "CPU Artışı")
+        hdr, _w = widgets.header("boost", _("CPU Artışı"))
         hdr.set_margin_top(4)
         box.pack_start(hdr, False, False, 0)
         self._boost_combo = widgets.combo(BOOST_ITEMS, lambda *_: self._send_cpu())
@@ -492,24 +493,24 @@ class FansWindow(Gtk.Window):
 
         self._power_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self._power_box.set_margin_top(6)
-        hdr, _ = widgets.header("cpu", "Güç Sınırları (PPT)")
+        hdr, _w = widgets.header("cpu", _("Güç Sınırları (PPT)"))
         self._power_box.pack_start(hdr, False, False, 0)
 
         self._pl1_val, self._pl1 = self._add_slider(
-            self._power_box, "Sürekli (PL1)", config.POWER_MIN, config.POWER_MAX, 1,
+            self._power_box, _("Sürekli (PL1)"), config.POWER_MIN, config.POWER_MAX, 1,
             self._on_pl1_changed, lambda *_: self._send_power())
         self._pl2_val, self._pl2 = self._add_slider(
             self._power_box, "Turbo (PL2)", config.POWER_MIN, config.POWER_MAX, 1,
             self._on_pl2_changed, lambda *_: self._send_power())
 
-        self._power_check = Gtk.CheckButton(label="Güç Sınırlarını Uygula")
+        self._power_check = Gtk.CheckButton(label=_("Güç Sınırlarını Uygula"))
         self._power_check.set_margin_top(4)
         self._power_check.connect("toggled", lambda *_: self._send_power())
         self._power_box.pack_start(self._power_check, False, False, 0)
         box.pack_start(self._power_box, False, False, 0)
 
-        box.pack_start(widgets.label("Mod Komutu", "gh-title"), False, False, 0)
-        self._cmd_entry = Gtk.Entry(placeholder_text="Bu moda geçince çalışacak komut")
+        box.pack_start(widgets.label(_("Mod Komutu"), "gh-title"), False, False, 0)
+        self._cmd_entry = Gtk.Entry(placeholder_text=_("Bu moda geçince çalışacak komut"))
         self._cmd_entry.set_width_chars(1)
         self._cmd_entry.connect("activate", lambda *_: self._save_mode_command())
         self._cmd_entry.connect("focus-out-event", self._on_cmd_focus_out)
@@ -519,29 +520,29 @@ class FansWindow(Gtk.Window):
     def _build_gpu_panel(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self._gpu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        hdr, _ = widgets.header("gpu", "GPU Ayarları")
+        hdr, _w = widgets.header("gpu", _("GPU Ayarları"))
         self._gpu_box.pack_start(hdr, False, False, 0)
 
         self._core_val, self._core = self._add_slider(
-            self._gpu_box, "Çekirdek Frekans Dengesi", nvidia.CORE_MIN, nvidia.CORE_MAX, 5,
+            self._gpu_box, _("Çekirdek Frekans Dengesi"), nvidia.CORE_MIN, nvidia.CORE_MAX, 5,
             lambda v: self._core_val.set_text(f"{v:+d} MHz"),
             lambda *_: self._send_gpu_tuning())
         self._mem_val, self._mem = self._add_slider(
-            self._gpu_box, "Bellek Frekans Dengesi", nvidia.MEMORY_MIN, nvidia.MEMORY_MAX, 10,
+            self._gpu_box, _("Bellek Frekans Dengesi"), nvidia.MEMORY_MIN, nvidia.MEMORY_MAX, 10,
             lambda v: self._mem_val.set_text(f"{v:+d} MHz"),
             lambda *_: self._send_gpu_tuning())
         self._clock_val, self._clock = self._add_slider(
-            self._gpu_box, "Çekirdek Frekans Sınırı", nvidia.CLOCK_MIN, nvidia.CLOCK_MAX, 50,
+            self._gpu_box, _("Çekirdek Frekans Sınırı"), nvidia.CLOCK_MIN, nvidia.CLOCK_MAX, 50,
             self._set_clock_label,
             lambda *_: self._send_gpu_tuning())
 
-        self._gpu_check = Gtk.CheckButton(label="GPU Ayarlarını Uygula")
+        self._gpu_check = Gtk.CheckButton(label=_("GPU Ayarlarını Uygula"))
         self._gpu_check.set_margin_top(4)
         self._gpu_check.connect("toggled", lambda *_: self._send_gpu_tuning())
         self._gpu_box.pack_start(self._gpu_check, False, False, 0)
         box.pack_start(self._gpu_box, False, False, 0)
 
-        warn = widgets.label("Aşırı değerler sürücünün çökmesine yol açabilir.",
+        warn = widgets.label(_("Aşırı değerler sürücünün çökmesine yol açabilir."),
                              "gh-muted", wrap=True)
         warn.set_margin_top(4)
         box.pack_start(warn, False, False, 0)
@@ -562,7 +563,7 @@ class FansWindow(Gtk.Window):
         return val_label, slider
 
     def _set_clock_label(self, value):
-        self._clock_val.set_text("Varsayılan" if value >= nvidia.CLOCK_MAX else f"{value} MHz")
+        self._clock_val.set_text(_("Varsayılan") if value >= nvidia.CLOCK_MAX else f"{value} MHz")
 
     # --- sağ sütun ---
 
@@ -578,9 +579,9 @@ class FansWindow(Gtk.Window):
         self._btn_rename = widgets.RButton("✎", secondary=True, height=28)
         self._btn_remove = widgets.RButton("−", secondary=True, height=28)
         for btn, tip, cb in (
-            (self._btn_add, "Yeni özel mod ekle", self._on_add_mode),
-            (self._btn_rename, "Modu yeniden adlandır", self._on_rename_mode),
-            (self._btn_remove, "Özel modu sil", self._on_remove_mode),
+            (self._btn_add, _("Yeni özel mod ekle"), self._on_add_mode),
+            (self._btn_rename, _("Modu yeniden adlandır"), self._on_rename_mode),
+            (self._btn_remove, _("Özel modu sil"), self._on_remove_mode),
         ):
             btn.set_size_request(30, 28)
             btn.set_tooltip_text(tip)
@@ -590,7 +591,7 @@ class FansWindow(Gtk.Window):
         mode_tools.pack_start(self._btn_rename, False, False, 0)
         mode_tools.pack_start(self._btn_remove, False, False, 0)
 
-        hdr, self._fan_title = widgets.header("fan", "Fan Eğrileri: Dengeli", mode_tools)
+        hdr, self._fan_title = widgets.header("fan", _("Fan Eğrileri: Dengeli"), mode_tools)
         self._fan_title.set_ellipsize(Pango.EllipsizeMode.END)
         self._fan_title.set_max_width_chars(18)
         box.pack_start(hdr, False, False, 0)
@@ -599,8 +600,8 @@ class FansWindow(Gtk.Window):
         self._chart.connect("state-flags-changed", self._on_chart_state)
         box.pack_start(self._chart, False, False, 0)
 
-        self._hyst_up, self._hyst_up_val = self._add_hyst(box, "Histerezis Artış")
-        self._hyst_down, self._hyst_down_val = self._add_hyst(box, "Histerezis Azalış")
+        self._hyst_up, self._hyst_up_val = self._add_hyst(box, _("Histerezis Artış"))
+        self._hyst_down, self._hyst_down_val = self._add_hyst(box, _("Histerezis Azalış"))
 
         preset_row = Gtk.Box(spacing=6)
         self._preset_buttons = []
@@ -611,18 +612,18 @@ class FansWindow(Gtk.Window):
             self._preset_buttons.append((btn, pts))
 
         self._btn_record = widgets.RButton(
-            "Termal Kayıt", secondary=True, accent=widgets.TURBO, height=32)
+            _("Termal Kayıt"), secondary=True, accent=widgets.TURBO, height=32)
         self._btn_record.connect("clicked", lambda *_: self._toggle_recording())
-        self._btn_report = widgets.RButton("Rapor", secondary=True, height=32)
+        self._btn_report = widgets.RButton(_("Rapor"), secondary=True, height=32)
         self._btn_report.connect("clicked", lambda *_: self._open_report())
         preset_row.pack_start(self._btn_record, True, True, 0)
         preset_row.pack_start(self._btn_report, True, True, 0)
         box.pack_start(preset_row, False, False, 0)
 
         footer = Gtk.Box(spacing=8)
-        self._btn_reset = widgets.RButton("Fabrika Ayarları", secondary=True, height=32)
+        self._btn_reset = widgets.RButton(_("Fabrika Ayarları"), secondary=True, height=32)
         self._btn_reset.connect("clicked", lambda *_: self._on_reset())
-        self._fan_check = Gtk.CheckButton(label="Fan Eğrisini Uygula")
+        self._fan_check = Gtk.CheckButton(label=_("Fan Eğrisini Uygula"))
         self._fan_check.connect("toggled", lambda *_: self._send_fan())
         footer.pack_start(self._btn_reset, False, False, 0)
         footer.pack_end(self._fan_check, False, False, 0)
@@ -740,7 +741,7 @@ class FansWindow(Gtk.Window):
         finally:
             self._updating = False
         self._send_fan(points=points, enabled=True)
-        self._log.event(self._app.status, f"Ön ayar: {name}")
+        self._log.event(self._app.status, _(f"Ön ayar: {name}"))
 
     def _on_reset(self):
         status = self._app.status
@@ -750,9 +751,9 @@ class FansWindow(Gtk.Window):
         base = status["config"]["modes"][mode]["base"]
         if not self._app.confirm(
             self,
-            "Fabrika Ayarları",
-            "Bu modun fan, güç ve GPU ayarları varsayılana dönecek.",
-            "Sıfırla",
+            _("Fabrika Ayarları"),
+            _("Bu modun fan, güç ve GPU ayarları varsayılana dönecek."),
+            _("Sıfırla"),
         ):
             return
         defaults = config.mode_defaults(base)
@@ -796,8 +797,8 @@ class FansWindow(Gtk.Window):
 
     def _prompt_name(self, title, initial=""):
         dialog = Gtk.Dialog(title=title, transient_for=self, modal=True)
-        dialog.add_button("İptal", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Tamam", Gtk.ResponseType.OK)
+        dialog.add_button(_("İptal"), Gtk.ResponseType.CANCEL)
+        dialog.add_button(_("Tamam"), Gtk.ResponseType.OK)
         dialog.set_default_response(Gtk.ResponseType.OK)
         dialog.get_style_context().add_class("gh-window")
         entry = Gtk.Entry(text=initial, max_length=24, activates_default=True)
@@ -813,7 +814,7 @@ class FansWindow(Gtk.Window):
         return text if resp == Gtk.ResponseType.OK and text else None
 
     def _on_add_mode(self):
-        name = self._prompt_name("Yeni Özel Mod")
+        name = self._prompt_name(_("Yeni Özel Mod"))
         if name:
             self._app.send("mode", "add_mode", name=name)
 
@@ -823,7 +824,7 @@ class FansWindow(Gtk.Window):
         if not status or not mode.startswith("custom"):
             return
         current = status["config"]["modes"][mode]["name"]
-        name = self._prompt_name("Modu Yeniden Adlandır", current)
+        name = self._prompt_name(_("Modu Yeniden Adlandır"), current)
         if name and name != current:
             self._app.send("mode", "rename_mode", mode=mode, name=name)
 
@@ -833,7 +834,7 @@ class FansWindow(Gtk.Window):
         if not status or not mode.startswith("custom"):
             return
         current = status["config"]["modes"][mode]["name"]
-        if self._app.confirm(self, "Modu Sil", f'"{current}" modu silinsin mi?', "Sil"):
+        if self._app.confirm(self, _("Modu Sil"), _(f'"{current}" modu silinsin mi?'), _("Sil")):
             self._app.send("mode", "remove_mode", mode=mode)
 
     # --- termal kayıt ---
@@ -851,7 +852,7 @@ class FansWindow(Gtk.Window):
             self._last_logged_mode = None
         else:
             if not self._log.start():
-                self._app.show_error("Termal kayıt başlatılamadı")
+                self._app.show_error(_("Termal kayıt başlatılamadı"))
                 return
             status = self._app.status
             self._log_ticks = 0
@@ -873,7 +874,7 @@ class FansWindow(Gtk.Window):
             mode_id = cfg["mode"]
             if self._last_logged_mode != mode_id:
                 self._last_logged_mode = mode_id
-                self._log.event(status, f"Mod: {cfg['modes'][mode_id]['name']}")
+                self._log.event(status, _(f"Mod: {cfg['modes'][mode_id]['name']}"))
         self._log_ticks += 1
         if self._log_ticks % 5 == 0:
             self._log.sample(status)
@@ -883,10 +884,10 @@ class FansWindow(Gtk.Window):
     def _update_record_button(self):
         if self._log.recording:
             self._btn_record.set_active(True)
-            self._btn_record.set_text(f"Durdur · {format_elapsed(self._log.elapsed())}")
+            self._btn_record.set_text(_(f"Durdur · {format_elapsed(self._log.elapsed())}"))
         else:
             self._btn_record.set_active(False)
-            self._btn_record.set_text("Termal Kayıt")
+            self._btn_record.set_text(_("Termal Kayıt"))
 
     def _open_report(self):
         if self._report is None:
@@ -945,7 +946,7 @@ class FansWindow(Gtk.Window):
         try:
             self._set_controls_sensitive(True)
             for widget in (self._fan_check, self._chart, self._hyst_up, self._hyst_down,
-                           *(b for b, _ in self._preset_buttons)):
+                           *(b for b, _w in self._preset_buttons)):
                 widget.set_sensitive(bool(status.get("ec")))
 
             cmd_mode_changed = mode_id != self._cmd_mode
@@ -955,7 +956,7 @@ class FansWindow(Gtk.Window):
                 if self._cmd_entry.get_text() != cmd:
                     self._cmd_entry.set_text(cmd)
 
-            self._fan_title.set_text(f"Fan Eğrileri: {item['name']}")
+            self._fan_title.set_text(_(f"Fan Eğrileri: {item['name']}"))
             mode_pairs = [(k, v["name"]) for k, v in modes.items()]
             if not self._app.is_locked("mode"):
                 if mode_pairs != self._mode_keys:

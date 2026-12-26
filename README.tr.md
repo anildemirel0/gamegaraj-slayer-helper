@@ -58,6 +58,8 @@ Windows 11 (64 bit), [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.co
 
 ## Linux kurulumu
 
+Uygulama ve kurulum, Türkçe sistemlerde Türkçe, diğerlerinde İngilizcedir.
+
 AMD işlemciler de desteklenir, ama bu gerçek bir bilgisayarda henüz denenmedi. Ayrıntılar: [linux/README.tr.md](linux/README.tr.md#amd-işlemciler)
 
 **Yalnızca Linux Mint 22.3'te (Cinnamon, X11) çalıştırıldı ve denendi.** Diğer Linux dağıtımlarında ve masaüstlerinde denenmedi, çalışıp çalışmayacağı bilinmiyor.

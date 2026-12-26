@@ -2,7 +2,7 @@
 
 **English** | [Türkçe](README.tr.md)
 
-The Linux version of the G-Helper port for the GameGaraj Slayer X7T-5060. Made for Linux Mint 22.3 (Cinnamon, X11). The app and its installer are currently in Turkish only.
+The Linux version of the G-Helper port for the GameGaraj Slayer X7T-5060. Made for Linux Mint 22.3 (Cinnamon, X11). The app and its installer follow the system language: Turkish on Turkish systems, English everywhere else. To choose it yourself, set `SLAYER_HELPER_LANG=en` or `SLAYER_HELPER_LANG=tr`.
 
 > [!WARNING]
 > **Caution:** Only tested on the Slayer X7T-5060. Do not run it on other models; the program does not block this itself, and it changes hardware settings. There is no warranty.
@@ -64,6 +64,7 @@ With the window closed, the interface and the service together use about 0.05% o
 - `kernel/`: the `/dev/slayer_ec` kernel module (DKMS)
 - `slayer_helper/daemon.py`: root service, JSON over a Unix socket
 - `slayer_helper/gui.py`, `fans.py`, `extra.py`: main window, Fans and Power, Extra Settings
+- `slayer_helper/i18n.py`: English text for the interface
 - `slayer_helper/widgets.py`: the original G-Helper look (colors, buttons, sliders)
 - `tests/`: `python3 -m unittest discover -s tests`
 

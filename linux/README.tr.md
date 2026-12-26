@@ -2,7 +2,7 @@
 
 [English](README.md) | **Türkçe**
 
-G-Helper'ın GameGaraj Slayer X7T-5060 uyarlamasının Linux sürümü. Linux Mint 22.3 (Cinnamon, X11) için hazırlandı.
+G-Helper'ın GameGaraj Slayer X7T-5060 uyarlamasının Linux sürümü. Linux Mint 22.3 (Cinnamon, X11) için hazırlandı. Uygulama ve kurulum sistem dilini izler: Türkçe sistemde Türkçe, diğerlerinde İngilizce. Dili kendin seçmek için `SLAYER_HELPER_LANG=en` ya da `SLAYER_HELPER_LANG=tr` kullan.
 
 > [!WARNING]
 > **Dikkat:** Yalnızca Slayer X7T-5060 modelinde denendi. Başka modelde çalıştırmayın; program bunu kendisi engellemez ve donanım ayarlarını değiştirir. Garanti yoktur.
@@ -64,6 +64,7 @@ Pencere kapalıyken arayüz ve servis birlikte bir çekirdeğin yaklaşık %0,05
 - `kernel/`: `/dev/slayer_ec` çekirdek modülü (DKMS)
 - `slayer_helper/daemon.py`: root servis, Unix soketi üzerinden JSON
 - `slayer_helper/gui.py`, `fans.py`, `extra.py`: ana pencere, Fanlar ve Güç, Ek Ayarlar
+- `slayer_helper/i18n.py`: arayüzün İngilizce metinleri
 - `slayer_helper/widgets.py`: orijinal G-Helper görünümü (renk, düğme, kaydırıcı)
 - `tests/`: `python3 -m unittest discover -s tests`
 

@@ -7,6 +7,8 @@ import subprocess
 
 from gi.repository import Gio, GLib
 
+from .i18n import _
+
 PATH = os.path.join(GLib.get_user_config_dir(), "slayer-helper", "settings.json")
 DEFAULTS = {
     "topmost": False,
@@ -24,25 +26,25 @@ OVERLAY_CORNERS = ("top-left", "top-right", "bottom-left", "bottom-right")
 
 # Orijinaldeki listeden bu bilgisayarda karşılığı olan eylemler
 ACTIONS = {
-    "touchpad": "Touchpad'i Aç/Kapat",
-    "volume_down": "Ses Azalt",
-    "volume_up": "Ses Arttır",
-    "mute": "Sesi Kapat",
-    "micmute": "Mikrofonu Sustur",
-    "backlight_down": "Klavye Işığını Azalt",
-    "backlight_up": "Klavye Işığını Arttır",
-    "aura": "Klavye Rengini Değiştir",
-    "performance": "Performans Modu",
-    "screenshot": "Ekran Görüntüsü",
-    "play": "Oynat / Duraklat",
-    "screen": "Ekranı Kapat",
-    "lock": "Ekranı Kilitle",
-    "brightness_down": "Ekran Parlaklığını Azalt",
-    "brightness_up": "Ekran Parlaklığını Arttır",
-    "fnlock": "FN-Lock'u Aç/Kapat",
-    "ghelper": "G-Helper'ı Aç",
-    "overlay": "Yer Paylaşımı",
-    "custom": "Özel",
+    "touchpad": _("Touchpad'i Aç/Kapat"),
+    "volume_down": _("Ses Azalt"),
+    "volume_up": _("Ses Arttır"),
+    "mute": _("Sesi Kapat"),
+    "micmute": _("Mikrofonu Sustur"),
+    "backlight_down": _("Klavye Işığını Azalt"),
+    "backlight_up": _("Klavye Işığını Arttır"),
+    "aura": _("Klavye Rengini Değiştir"),
+    "performance": _("Performans Modu"),
+    "screenshot": _("Ekran Görüntüsü"),
+    "play": _("Oynat / Duraklat"),
+    "screen": _("Ekranı Kapat"),
+    "lock": _("Ekranı Kilitle"),
+    "brightness_down": _("Ekran Parlaklığını Azalt"),
+    "brightness_up": _("Ekran Parlaklığını Arttır"),
+    "fnlock": _("FN-Lock'u Aç/Kapat"),
+    "ghelper": _("G-Helper'ı Aç"),
+    "overlay": _("Yer Paylaşımı"),
+    "custom": _("Özel"),
 }
 AURA_COLORS = ([255, 255, 255], [255, 0, 0], [255, 128, 0], [255, 255, 0],
                [0, 255, 0], [0, 255, 255], [0, 0, 255], [255, 0, 255])
@@ -105,7 +107,7 @@ def bind_key(action):
     """Fn+F5 ve Win+F5'i masaüstüne bağlar. touchpad: Cinnamon'un kendi işlevi."""
     media, keys = _settings(_MEDIA), _settings(_KEYS)
     if media is None or keys is None:
-        raise RuntimeError("Tuş ataması yalnızca Cinnamon masaüstünde çalışır")
+        raise RuntimeError(_("Tuş ataması yalnızca Cinnamon masaüstünde çalışır"))
     toggle = [k for k in media.get_strv("touchpad-toggle") if k not in _BINDINGS]
     custom = [k for k in keys.get_strv("custom-list") if k != _CUSTOM_ID]
     if action == "touchpad":
@@ -276,9 +278,9 @@ def run_action(action, command=""):
         except (OSError, subprocess.TimeoutExpired):
             out = ""
         if "yes" in out:
-            notify("Mikrofon kapalı")
+            notify(_("Mikrofon kapalı"))
         elif "no" in out:
-            notify("Mikrofon açık")
+            notify(_("Mikrofon açık"))
     elif action in COMMANDS:
         subprocess.Popen(COMMANDS[action], start_new_session=True)
     elif action == "custom":
@@ -294,7 +296,7 @@ def run_action(action, command=""):
     elif action == "fnlock":
         new_state = not client.request("status")["fn_lock"]
         client.request("set_fn_lock", enabled=new_state)
-        notify("FN-Lock açık" if new_state else "FN-Lock kapalı")
+        notify(_("FN-Lock açık") if new_state else _("FN-Lock kapalı"))
     elif action in ("backlight_down", "backlight_up", "aura"):
         kbd = client.request("status")["config"]["keyboard"]
         color, level = kbd["color"], kbd["brightness"]

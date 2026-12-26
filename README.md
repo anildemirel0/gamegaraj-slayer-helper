@@ -58,8 +58,7 @@ To keep two programs from managing the same hardware, Slayer Helper stops GameGa
 
 ## Installing on Linux
 
-> [!NOTE]
-> The Linux app and its installer are currently in Turkish only.
+The app and its installer are in Turkish on Turkish systems and in English everywhere else.
 
 AMD processors are also supported, but this has not been tested on a real computer yet. Details: [linux/README.md](linux/README.md#amd-processors)
 

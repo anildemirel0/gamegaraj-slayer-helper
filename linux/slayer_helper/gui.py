@@ -28,17 +28,20 @@ else:
     AppIndicator = None
 
 from . import VERSION, client, config, desktop, display, widgets
+from .i18n import _
 
 APP_ID = "io.github.slayerhelper"
 ICON_NAME = "slayer-helper"
 WIN_WIDTH = 425
 WIN_PAD = 14
+NOTE_CHARS = 45
 AUTOSTART_PATH = os.path.expanduser("~/.config/autostart/slayer-helper.desktop")
 AUTOSTART_CONTENT = (
     "[Desktop Entry]\n"
     "Type=Application\n"
     "Name=Slayer Helper\n"
-    "Comment=Performans, fan, ekran kartı ve klavye denetimi\n"
+    "Comment=Performance, fan, graphics and keyboard control\n"
+    "Comment[tr]=Performans, fan, ekran kartı ve klavye denetimi\n"
     "Exec=slayer-helper --hidden\n"
     "Icon=slayer-helper\n"
     "Terminal=false\n"
@@ -52,44 +55,44 @@ DEBOUNCE_MS = 350
 GPU_TIMEOUT = 650
 
 GPU_TITLES = {
-    "intel": "Sadece iGPU",
+    "intel": _("Sadece iGPU"),
     "on-demand": "iGPU + dGPU",
-    "nvidia": "Ayrıcalıklı dGPU",
+    "nvidia": _("Ayrıcalıklı dGPU"),
 }
 GPU_BUTTON_LABELS = {
-    "eco": "Eko",
-    "standard": "Standart",
+    "eco": _("Eko"),
+    "standard": _("Standart"),
     "ultimate": "Ultimate",
-    "optimized": "İyileştirilmiş",
+    "optimized": _("İyileştirilmiş"),
 }
 GPU_TIPS = {
-    "eco": "Pil tasarrufu için dGPU devre dışı bırakılır",
-    "standard": "dGPU her zaman açık kalır",
-    "ultimate": "Dizüstü ekranı doğrudan dGPU üstünden çalışır FPS artar",
-    "optimized": "dGPU kullanılmadığında uyur, gerekince açılır",
+    "eco": _("Pil tasarrufu için dGPU devre dışı bırakılır"),
+    "standard": _("dGPU her zaman açık kalır"),
+    "ultimate": _("Dizüstü ekranı doğrudan dGPU üstünden çalışır FPS artar"),
+    "optimized": _("dGPU kullanılmadığında uyur, gerekince açılır"),
 }
 SCREEN_TIPS = {
-    "auto": "Pil tasarrufu için 60Hz kullanılır, şarja takıldığında eski haline gelir",
-    "low": "Pil tasarrufu için 60Hz yenileme hızı",
-    "high": "En düşük gecikme için en yüksek yenileme hızı",
+    "auto": _("Pil tasarrufu için 60Hz kullanılır, şarja takıldığında eski haline gelir"),
+    "low": _("Pil tasarrufu için 60Hz yenileme hızı"),
+    "high": _("En düşük gecikme için en yüksek yenileme hızı"),
 }
 ERROR_LABELS = {
-    "gpu": "Ekran kartı",
-    "gpu_auto": "Ekran kartı",
-    "gpu_tuning": "GPU ayarı",
-    "profile": "Güç profili",
-    "boost": "CPU Artışı",
-    "power": "Güç sınırı",
+    "gpu": _("Ekran kartı"),
+    "gpu_auto": _("Ekran kartı"),
+    "gpu_tuning": _("GPU ayarı"),
+    "profile": _("Güç profili"),
+    "boost": _("CPU Artışı"),
+    "power": _("Güç sınırı"),
     "fan": "Fan",
     "fan_release": "Fan",
-    "keyboard": "Klavye",
+    "keyboard": _("Klavye"),
     "fn_lock": "FN-Lock",
-    "charge": "Şarj sınırı",
-    "sensors": "Sensörler",
+    "charge": _("Şarj sınırı"),
+    "sensors": _("Sensörler"),
     "aspm": "PCIe ASPM",
-    "net_sleep": "Ağ uyandırma",
-    "nv_services": "NVIDIA hizmeti",
-    "config": "Ayarlar",
+    "net_sleep": _("Ağ uyandırma"),
+    "nv_services": _("NVIDIA hizmeti"),
+    "config": _("Ayarlar"),
 }
 
 
@@ -320,7 +323,7 @@ class SlayerApp(Gtk.Application):
         try:
             desktop.save(self.prefs)
         except OSError as e:
-            self.show_error(f"Ayarlar kaydedilemedi: {e}")
+            self.show_error(_(f"Ayarlar kaydedilemedi: {e}"))
         if name == "topmost" and self.window is not None:
             self.window.set_keep_above(bool(value))
         elif name in ("kbd_timeout_ac", "kbd_timeout_battery"):
@@ -354,7 +357,7 @@ class SlayerApp(Gtk.Application):
             text=title,
         )
         dialog.format_secondary_text(text)
-        dialog.add_button("Vazgeç", Gtk.ResponseType.CANCEL)
+        dialog.add_button(_("Vazgeç"), Gtk.ResponseType.CANCEL)
         dialog.add_button(ok_label, Gtk.ResponseType.OK)
         dialog.set_default_response(Gtk.ResponseType.CANCEL)
         response = dialog.run()
@@ -455,7 +458,8 @@ class SlayerApp(Gtk.Application):
         self._error_box.connect("button-press-event", self._on_error_clicked)
         self._error_label = widgets.label("", "gh-error", wrap=True)
         self._error_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-        self._error_label.set_max_width_chars(1)
+        self._error_label.set_width_chars(NOTE_CHARS)  # yoksa GTK yüksekliği tek harfe göre hesaplar
+        self._error_label.set_max_width_chars(NOTE_CHARS)
         self._error_label.set_hexpand(True)
         self._error_label.show()
         self._error_box.add(self._error_label)
@@ -468,7 +472,8 @@ class SlayerApp(Gtk.Application):
         body.pack_start(self._build_battery_section(), False, False, 0)
         body.pack_start(self._build_startup_section(), False, False, 0)
         self._missing_label = widgets.label("", "gh-muted", wrap=True)
-        self._missing_label.set_max_width_chars(1)
+        self._missing_label.set_width_chars(NOTE_CHARS)  # yoksa GTK yüksekliği tek harfe göre hesaplar
+        self._missing_label.set_max_width_chars(NOTE_CHARS)
         self._missing_label.set_hexpand(True)
         self._missing_label.set_no_show_all(True)
         body.pack_start(self._missing_label, False, False, 0)
@@ -482,7 +487,7 @@ class SlayerApp(Gtk.Application):
                 Gdk.Cursor.new_from_name(w.get_display(), "pointer")
             ),
         )
-        self._version_label = widgets.label(f"Sürüm: {VERSION}", "gh-link")
+        self._version_label = widgets.label(_(f"Sürüm: {VERSION}"), "gh-link")
         ver_box.add(self._version_label)
         body.pack_start(ver_box, False, False, 0)
         body.pack_start(self._build_footer(), False, False, 0)
@@ -493,7 +498,7 @@ class SlayerApp(Gtk.Application):
     def _build_perf_section(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self._cpu_sensor_lbl = widgets.label("", xalign=1.0)
-        head, self._perf_title = widgets.header("gauge", "Performans Modu", self._cpu_sensor_lbl)
+        head, self._perf_title = widgets.header("gauge", _("Performans Modu"), self._cpu_sensor_lbl)
         self._perf_title.set_ellipsize(Pango.EllipsizeMode.END)
         self._perf_title.set_max_width_chars(1)
         self._perf_title.set_xalign(0)
@@ -502,14 +507,14 @@ class SlayerApp(Gtk.Application):
 
         row = Gtk.Box(spacing=6, homogeneous=True)
         self._mode_buttons = {}
-        for mode, text in (("silent", "Sessiz"), ("balanced", "Dengeli"), ("turbo", "Turbo")):
+        for mode, text in (("silent", _("Sessiz")), ("balanced", _("Dengeli")), ("turbo", "Turbo")):
             btn = widgets.RButton(text, icon=mode, accent=widgets.MODE_COLORS[mode], height=60)
             btn.connect("clicked", lambda _b, m=mode: self._on_mode_clicked(m))
             row.pack_start(btn, True, True, 0)
             self._mode_buttons[mode] = btn
 
         self._fans_btn = widgets.RButton(
-            "Fanlar + Güç", icon="fans", accent=widgets.CUSTOM, secondary=True, height=60
+            _("Fanlar + Güç"), icon="fans", accent=widgets.CUSTOM, secondary=True, height=60
         )
         self._fans_btn.connect("clicked", lambda *_: self._toggle_fans())
         row.pack_start(self._fans_btn, True, True, 0)
@@ -519,7 +524,7 @@ class SlayerApp(Gtk.Application):
     def _build_gpu_section(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self._gpu_sensor_lbl = widgets.label("", xalign=1.0)
-        head, self._gpu_title = widgets.header("gpu", "GPU Modu", self._gpu_sensor_lbl)
+        head, self._gpu_title = widgets.header("gpu", _("GPU Modu"), self._gpu_sensor_lbl)
         box.pack_start(head, False, False, 0)
 
         row = Gtk.Box(spacing=6, homogeneous=True)
@@ -551,13 +556,13 @@ class SlayerApp(Gtk.Application):
     def _build_screen_section(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.set_no_show_all(True)
-        head, self._screen_title = widgets.header("screen", "Laptop Ekranı")
+        head, self._screen_title = widgets.header("screen", _("Laptop Ekranı"))
         head.show_all()
         box.pack_start(head, False, False, 0)
 
         row = Gtk.Box(spacing=6, homogeneous=True)
         self._screen_buttons = {}
-        for key, text in (("auto", "Otomatik"), ("low", "60Hz"), ("high", "180Hz")):
+        for key, text in (("auto", _("Otomatik")), ("low", "60Hz"), ("high", "180Hz")):
             btn = widgets.RButton(text, accent=widgets.GRAY, height=36)
             btn.connect("clicked", lambda _b, k=key: self._on_screen_clicked(k))
             _bind_hover(
@@ -583,24 +588,24 @@ class SlayerApp(Gtk.Application):
     def _build_keyboard_section(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         right = Gtk.Box(spacing=6)
-        self._overlay_btn = widgets.RButton("Yer Paylaşımı", secondary=True, height=24)
+        self._overlay_btn = widgets.RButton(_("Yer Paylaşımı"), secondary=True, height=24)
         self._overlay_btn.connect("clicked", lambda *_: self.toggle_overlay())
         self._fnlock_btn = widgets.RButton("FN-Lock", secondary=True, height=24)
         self._fnlock_btn.connect("clicked", lambda *_: self._on_fnlock_clicked())
         right.pack_start(self._overlay_btn, False, False, 0)
         right.pack_start(self._fnlock_btn, False, False, 0)
-        head, _ = widgets.header("keyboard", "Laptop Klavyesi", right)
+        head, _w = widgets.header("keyboard", _("Laptop Klavyesi"), right)
         box.pack_start(head, False, False, 0)
 
         row = Gtk.Box(spacing=6, homogeneous=True)
         self._kbd_combo = widgets.combo(
-            [("on", "Sabit"), ("off", "Kapalı")], self._on_kbd_mode_changed
+            [("on", _("Sabit")), ("off", _("Kapalı"))], self._on_kbd_mode_changed
         )
         self._kbd_combo.set_size_request(-1, 32)
-        self._kbd_color_btn = widgets.RButton("Renk", height=32)
+        self._kbd_color_btn = widgets.RButton(_("Renk"), height=32)
         self._kbd_color_btn.connect("clicked", lambda *_: self._on_kbd_color_clicked())
         self._extra_btn = widgets.RButton(
-            "Ek Özellikler", icon="settings", secondary=True, height=32
+            _("Ek Özellikler"), icon="settings", secondary=True, height=32
         )
         self._extra_btn.connect("clicked", lambda *_: self._toggle_extra())
         row.pack_start(self._kbd_combo, True, True, 0)
@@ -612,7 +617,7 @@ class SlayerApp(Gtk.Application):
     def _build_battery_section(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         self._bat_watts_lbl = widgets.label("", xalign=1.0)
-        head, self._bat_title = widgets.header("battery", "Pil Şarj Limiti", self._bat_watts_lbl)
+        head, self._bat_title = widgets.header("battery", _("Pil Şarj Limiti"), self._bat_watts_lbl)
         box.pack_start(head, False, False, 0)
 
         row = Gtk.Box(spacing=8)
@@ -620,7 +625,7 @@ class SlayerApp(Gtk.Application):
         self._charge_slider.connect("changed", self._on_charge_changed)
         self._charge_slider.connect("committed", self._on_charge_committed)
         self._charge_full_btn = widgets.RButton("100%", accent=widgets.ECO, secondary=True, height=26)
-        self._charge_full_btn.set_tooltip_text("Tek seferlik %100'e kadar şarj")
+        self._charge_full_btn.set_tooltip_text(_("Tek seferlik %100'e kadar şarj"))
         self._charge_full_btn.set_size_request(54, 26)
         self._charge_full_btn.connect("clicked", lambda *_: self._on_charge_full_clicked())
         row.pack_start(self._charge_slider, True, True, 0)
@@ -630,7 +635,7 @@ class SlayerApp(Gtk.Application):
 
     def _build_startup_section(self):
         row = Gtk.Box(spacing=8)
-        self._autostart_chk = Gtk.CheckButton(label="Başlangıçta Çalıştır")
+        self._autostart_chk = Gtk.CheckButton(label=_("Başlangıçta Çalıştır"))
         self._autostart_chk.connect("toggled", self._on_autostart_toggled)
         self._bat_pct_lbl = widgets.label("", "gh-muted", xalign=1.0)
         row.pack_start(self._autostart_chk, False, False, 0)
@@ -640,12 +645,12 @@ class SlayerApp(Gtk.Application):
     def _build_footer(self):
         row = Gtk.Box(spacing=6, homogeneous=True)
         self._updates_btn = widgets.RButton(
-            "Güncellemeler", icon="updates", secondary=True, height=32
+            _("Güncellemeler"), icon="updates", secondary=True, height=32
         )
         self._updates_btn.set_no_show_all(True)
         self._updates_btn.set_visible(shutil.which("mintupdate") is not None)
         self._updates_btn.connect("clicked", lambda *_: self._on_updates_clicked())
-        quit_btn = widgets.RButton("Çıkış", icon="quit", secondary=True, height=32)
+        quit_btn = widgets.RButton(_("Çıkış"), icon="quit", secondary=True, height=32)
         quit_btn.connect("clicked", lambda *_: self.quit())
         row.pack_start(self._updates_btn, True, True, 0)
         row.pack_start(quit_btn, True, True, 0)
@@ -691,7 +696,7 @@ class SlayerApp(Gtk.Application):
         self._tray_gpu_items = {}
 
         menu = Gtk.Menu()
-        show_item = Gtk.MenuItem(label="Göster")
+        show_item = Gtk.MenuItem(label=_("Göster"))
         show_item.connect("activate", lambda *_: self._show_window())
         menu.append(show_item)
         menu.append(Gtk.SeparatorMenuItem())
@@ -711,7 +716,7 @@ class SlayerApp(Gtk.Application):
             menu.append(item)
 
         menu.append(Gtk.SeparatorMenuItem())
-        gpu_root = Gtk.MenuItem(label="GPU Modu")
+        gpu_root = Gtk.MenuItem(label=_("GPU Modu"))
         gpu_menu = Gtk.Menu()
         first_gpu = None
         for key in ("eco", "standard", "ultimate", "optimized"):
@@ -730,13 +735,13 @@ class SlayerApp(Gtk.Application):
         menu.append(gpu_root)
 
         menu.append(Gtk.SeparatorMenuItem())
-        overlay_item = Gtk.CheckMenuItem(label="Yer Paylaşımı")
+        overlay_item = Gtk.CheckMenuItem(label=_("Yer Paylaşımı"))
         overlay_item.set_active(self._overlay is not None and self._overlay.get_visible())
         overlay_item.connect("toggled", self._on_tray_overlay_toggled)
         self._tray_overlay_item = overlay_item
         menu.append(overlay_item)
 
-        quit_item = Gtk.MenuItem(label="Çıkış")
+        quit_item = Gtk.MenuItem(label=_("Çıkış"))
         quit_item.connect("activate", lambda *_: self.quit())
         menu.append(quit_item)
 
@@ -928,8 +933,8 @@ class SlayerApp(Gtk.Application):
         self._bat_watts_lbl.set_text("")
         self._bat_pct_lbl.set_text("")
         self._bat_pct_lbl.set_tooltip_text(None)
-        self._perf_title.set_text("Performans Modu")
-        self._gpu_title.set_text("GPU Modu")
+        self._perf_title.set_text(_("Performans Modu"))
+        self._gpu_title.set_text(_("GPU Modu"))
         self._gpu_base_hint = ""
         self._refresh_gpu_hint()
         self._set_controls_enabled(False)
@@ -949,7 +954,7 @@ class SlayerApp(Gtk.Application):
             messages.append(self._cmd_error)
         if self.status is not None:
             if not self.status.get("ec") and self.status.get("ec_present", True):
-                messages.append("EC modülü yüklenmedi")
+                messages.append(_("EC modülü yüklenmedi"))
             for key, text in (self.status.get("errors") or {}).items():
                 messages.append(f"{ERROR_LABELS.get(key, key)}: {text}")
 
@@ -968,13 +973,13 @@ class SlayerApp(Gtk.Application):
         """Bu bilgisayarda olmayan donanım hata değildir; altta sade bir not olur."""
         missing = []
         if not status.get("ec_present", True):
-            missing.append("fan, klavye ışığı ve şarj sınırı")
+            missing.append(_("fan, klavye ışığı ve şarj sınırı"))
         if not (status.get("gpu") or {}).get("switchable", True):
-            missing.append("ekran kartı modu")
+            missing.append(_("ekran kartı modu"))
         profiles = status.get("profiles")
         if profiles and "performance" not in profiles:
-            missing.append("Turbo güç profili (Dengeli kullanılır)")
-        self._missing_label.set_text("Bu bilgisayarda desteklenmiyor: " + ", ".join(missing))
+            missing.append(_("Turbo güç profili (Dengeli kullanılır)"))
+        self._missing_label.set_text(_("Bu bilgisayarda desteklenmiyor: ") + ", ".join(missing))
         self._missing_label.set_visible(bool(missing))
 
     def _refresh_gpu_hint(self):
@@ -994,7 +999,7 @@ class SlayerApp(Gtk.Application):
         gpu = status.get("gpu") or {}
         ac = bool(status.get("ac"))
 
-        self._version_label.set_text(f"Sürüm: {status.get('version', VERSION)}")
+        self._version_label.set_text(_(f"Sürüm: {status.get('version', VERSION)}"))
         self._update_missing(status)
 
         if not self._kbd_idle_reset_sent and ec_ok:
@@ -1016,7 +1021,7 @@ class SlayerApp(Gtk.Application):
                 try:
                     desktop.run_command(cmd)
                 except OSError as e:
-                    self.show_error(f"Mod komutu çalıştırılamadı: {e}")
+                    self.show_error(_(f"Mod komutu çalıştırılamadı: {e}"))
 
         # Güç kaynağı değişince otomatik ekran hızı uygula
         if self._last_ac is None or ac != self._last_ac:
@@ -1043,16 +1048,16 @@ class SlayerApp(Gtk.Application):
         bstatus = battery.get("status")
         watts = battery.get("watts")
         if bstatus == "Discharging" and watts is not None:
-            self._bat_watts_lbl.set_text(f"Deşarj: {watts:.1f}W")
+            self._bat_watts_lbl.set_text(_(f"Deşarj: {watts:.1f}W"))
         elif bstatus == "Charging" and watts is not None:
-            self._bat_watts_lbl.set_text(f"Şarj: {watts:.1f}W")
+            self._bat_watts_lbl.set_text(_(f"Şarj: {watts:.1f}W"))
         else:
             self._bat_watts_lbl.set_text("")
 
         pct = battery.get("percent")
-        self._bat_pct_lbl.set_text("" if pct is None else f"Şarj: %{pct}")
+        self._bat_pct_lbl.set_text("" if pct is None else _(f"Şarj: %{pct}"))
         health = battery.get("health")
-        self._bat_pct_lbl.set_tooltip_text(None if health is None else f"Pil Sağlığı: %{health}")
+        self._bat_pct_lbl.set_tooltip_text(None if health is None else _(f"Pil Sağlığı: %{health}"))
 
         self._updating = True
         try:
@@ -1070,7 +1075,7 @@ class SlayerApp(Gtk.Application):
             if not self.is_locked("mode"):
                 custom = mode not in config.MODES
                 plus = "+" if mode_cfg.get("fan_enabled") or mode_cfg.get("power_enabled") else ""
-                self._perf_title.set_text(f"Performans Modu: {mode_cfg['name']}{plus}")
+                self._perf_title.set_text(_(f"Performans Modu: {mode_cfg['name']}{plus}"))
                 for m, btn in self._mode_buttons.items():
                     btn.set_active(not custom and m == mode)
                 self._fans_btn.set_active(custom)
@@ -1082,11 +1087,11 @@ class SlayerApp(Gtk.Application):
             gpu_mode = gpu.get("mode")
             gpu_busy = self._gpu_local_busy or bool(gpu.get("busy"))
             gpu_title = GPU_TITLES.get(gpu_mode)
-            self._gpu_title.set_text(f"GPU Modu: {gpu_title}" if gpu_title else "GPU Modu")
+            self._gpu_title.set_text(_(f"GPU Modu: {gpu_title}") if gpu_title else _("GPU Modu"))
             if gpu_busy:
-                self._gpu_base_hint = "Değiştiriliyor…"
+                self._gpu_base_hint = _("Değiştiriliyor…")
             elif gpu.get("reboot_required"):
-                self._gpu_base_hint = "Değişiklik yeniden başlatınca etkinleşir"
+                self._gpu_base_hint = _("Değişiklik yeniden başlatınca etkinleşir")
             else:
                 self._gpu_base_hint = ""
             self._refresh_gpu_hint()
@@ -1133,7 +1138,7 @@ class SlayerApp(Gtk.Application):
             if not self.is_locked("charge") and not self._charge_slider.dragging:
                 limit = cfg["charge_limit"]
                 self._charge_slider.set_value(limit)
-                self._bat_title.set_text(f"Pil Şarj Limiti: %{limit}")
+                self._bat_title.set_text(_(f"Pil Şarj Limiti: %{limit}"))
             if not self.is_locked("charge_full"):
                 self._charge_full_btn.set_active(bool(status.get("charge_full")))
         finally:
@@ -1164,7 +1169,7 @@ class SlayerApp(Gtk.Application):
         dialog = Gtk.AboutDialog(transient_for=self.window, modal=True)
         dialog.set_program_name("Slayer Helper")
         dialog.set_version(self.status.get("version", VERSION) if self.status else VERSION)
-        dialog.set_comments("G-Helper'ın GameGaraj Slayer için Linux uyarlaması")
+        dialog.set_comments(_("G-Helper'ın GameGaraj Slayer için Linux uyarlaması"))
         dialog.set_website("https://github.com/seerge/g-helper")
         dialog.set_website_label("https://github.com/seerge/g-helper")
         dialog.set_logo_icon_name(ICON_NAME)
@@ -1237,11 +1242,11 @@ class SlayerApp(Gtk.Application):
             return
 
         label = GPU_BUTTON_LABELS[key]
-        text = "Bu değişiklik için bilgisayarı yeniden başlatmanız gerekir."
+        text = _("Bu değişiklik için bilgisayarı yeniden başlatmanız gerekir.")
         if target_mode == "intel":
-            text += "\nEko modunda harici ekran çıkışı ve NVIDIA kullanılamaz."
+            text += _("\nEko modunda harici ekran çıkışı ve NVIDIA kullanılamaz.")
         if not self.confirm(
-            self.window, f"GPU Modu {label} olarak değiştirilsin mi?", text, "Değiştir"
+            self.window, _(f"GPU Modu {label} olarak değiştirilsin mi?"), text, _("Değiştir")
         ):
             return
 
@@ -1250,7 +1255,7 @@ class SlayerApp(Gtk.Application):
             btn.set_sensitive(False)
         for item in self._tray_gpu_items.values():
             item.set_sensitive(False)
-        self._gpu_base_hint = "Değiştiriliyor…"
+        self._gpu_base_hint = _("Değiştiriliyor…")
         self._refresh_gpu_hint()
 
         def work():
@@ -1301,7 +1306,7 @@ class SlayerApp(Gtk.Application):
         if self.status is None or not self.status.get("ec"):
             return
         kbd = self.status["config"]["keyboard"]
-        dialog = Gtk.ColorChooserDialog(title="Klavye rengi", transient_for=self.window)
+        dialog = Gtk.ColorChooserDialog(title=_("Klavye rengi"), transient_for=self.window)
         dialog.set_use_alpha(False)
         dialog.set_rgba(
             Gdk.RGBA(
@@ -1327,7 +1332,7 @@ class SlayerApp(Gtk.Application):
     def _on_charge_changed(self, _slider, value):
         if self._updating:
             return
-        self._bat_title.set_text(f"Pil Şarj Limiti: %{value}")
+        self._bat_title.set_text(_(f"Pil Şarj Limiti: %{value}"))
 
     def _on_charge_committed(self, _slider, value):
         if self._updating:
@@ -1345,7 +1350,7 @@ class SlayerApp(Gtk.Application):
         try:
             subprocess.Popen(["mintupdate"], start_new_session=True)
         except OSError as e:
-            self.show_error(f"Güncellemeler açılamadı: {e}")
+            self.show_error(_(f"Güncellemeler açılamadı: {e}"))
 
     # --- ekran yenileme hızı ---
 
@@ -1364,7 +1369,7 @@ class SlayerApp(Gtk.Application):
             return False
 
         low, high = min(info["rates"]), max(info["rates"])
-        self._screen_title.set_text(f"Laptop Ekranı: {_fmt_hz(info['current'])}")
+        self._screen_title.set_text(_(f"Laptop Ekranı: {_fmt_hz(info['current'])}"))
         self._screen_buttons["low"].set_text(_fmt_hz(low))
         self._screen_buttons["high"].set_text(_fmt_hz(high))
 
@@ -1425,7 +1430,7 @@ class SlayerApp(Gtk.Application):
 
     def _on_display_done(self, updated, err):
         if err is not None:
-            self.show_error(f"Ekran: {err}")
+            self.show_error(_(f"Ekran: {err}"))
         self._apply_display(updated)
         for btn in self._screen_buttons.values():
             btn.set_sensitive(True)
@@ -1478,7 +1483,7 @@ class SlayerApp(Gtk.Application):
                 except FileNotFoundError:
                     pass
         except OSError as e:
-            self.show_error(f"Başlangıçta çalıştır: {e}")
+            self.show_error(_(f"Başlangıçta çalıştır: {e}"))
             self._updating = True
             try:
                 chk.set_active(not enabled)

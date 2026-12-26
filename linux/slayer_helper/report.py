@@ -10,6 +10,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from . import widgets
+from .i18n import _
 from .thermal import format_elapsed
 
 TEMP_MIN = 20
@@ -33,29 +34,29 @@ def build_summary(rows):
 
     if cpu_vals:
         lines.append(
-            f"CPU   Maks {max(cpu_vals):.0f}°C   Ort {sum(cpu_vals) / len(cpu_vals):.0f}°C"
-            f"   >90°C %{_percent_over(cpu_vals, 90):.0f}"
+            _(f"CPU   Maks {max(cpu_vals):.0f}°C   Ort {sum(cpu_vals) / len(cpu_vals):.0f}°C"
+            f"   >90°C %{_percent_over(cpu_vals, 90):.0f}")
         )
     if gpu_vals:
         lines.append(
-            f"GPU   Maks {max(gpu_vals):.0f}°C   Ort {sum(gpu_vals) / len(gpu_vals):.0f}°C"
-            f"   >85°C %{_percent_over(gpu_vals, 85):.0f}"
+            _(f"GPU   Maks {max(gpu_vals):.0f}°C   Ort {sum(gpu_vals) / len(gpu_vals):.0f}°C"
+            f"   >85°C %{_percent_over(gpu_vals, 85):.0f}")
         )
 
     max_rpm = max(max(r["cpu_rpm"], r["gpu_rpm"]) for r in samples)
     max_pwm = max(r["pwm"] for r in samples)
     if max_rpm > 0:
-        lines.append(f"Fan   Maks {max_rpm} RPM")
+        lines.append(_(f"Fan   Maks {max_rpm} RPM"))
     if max_pwm > 0:
-        lines.append(f"PWM   Maks {max_pwm}/200  (%{max_pwm * 100 // 200})")
+        lines.append(_(f"PWM   Maks {max_pwm}/200  (%{max_pwm * 100 // 200})"))
 
     seconds = max((r["elapsed"] for r in rows), default=0)
-    lines.append(f"Süre  {format_elapsed(seconds)}   Örnek {len(samples)}")
+    lines.append(_(f"Süre  {format_elapsed(seconds)}   Örnek {len(samples)}"))
 
     events = [r for r in rows if r["event"]]
     if events:
         shown = ", ".join(f"{e['time'][:5]} {e['event']}" for e in events[:4])
-        lines.append(f"Olaylar  {shown}")
+        lines.append(_(f"Olaylar  {shown}"))
     return "\n".join(lines)
 
 
@@ -173,7 +174,7 @@ class _ReportChart(Gtk.DrawingArea):
 
 class ReportWindow(Gtk.Window):
     def __init__(self, app, log):
-        super().__init__(title="Termal Rapor")
+        super().__init__(title=_("Termal Rapor"))
         self._app = app
         self._log = log
         self._loading = False
@@ -191,11 +192,11 @@ class ReportWindow(Gtk.Window):
         self.add(body)
 
         top = Gtk.Box(spacing=8)
-        top.pack_start(widgets.label("Oturumlar"), False, False, 0)
+        top.pack_start(widgets.label(_("Oturumlar")), False, False, 0)
         self._combo = widgets.combo([], self._on_session_changed)
         self._combo.set_hexpand(True)
         top.pack_start(self._combo, True, True, 0)
-        folder_btn = widgets.RButton("Klasörü Aç", secondary=True, height=30)
+        folder_btn = widgets.RButton(_("Klasörü Aç"), secondary=True, height=30)
         folder_btn.connect("clicked", lambda *_: self._open_folder())
         top.pack_end(folder_btn, False, False, 0)
         body.pack_start(top, False, False, 0)

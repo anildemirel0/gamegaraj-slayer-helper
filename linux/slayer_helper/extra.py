@@ -9,13 +9,14 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
 
 from . import desktop, widgets  # noqa: E402
+from .i18n import _  # noqa: E402
 
 WIDTH = 490
 OVERLAY_CORNER_ITEMS = [
-    ("top-left", "Sol üst"),
-    ("top-right", "Sağ üst"),
-    ("bottom-left", "Sol alt"),
-    ("bottom-right", "Sağ alt"),
+    ("top-left", _("Sol üst")),
+    ("top-right", _("Sağ üst")),
+    ("bottom-left", _("Sol alt")),
+    ("bottom-right", _("Sağ alt")),
 ]
 
 
@@ -51,9 +52,9 @@ class TimeoutSpin(Gtk.SpinButton):
         self.connect("value-changed", callback)
         self._show_text()
 
-    def _show_text(self, *_):
+    def _show_text(self, *_args):
         value = self.get_value_as_int()
-        text = str(value) if value else "Kapalı"
+        text = str(value) if value else _("Kapalı")
         if self.get_text() != text:
             self.set_text(text)
         return True
@@ -61,7 +62,7 @@ class TimeoutSpin(Gtk.SpinButton):
 
 class ExtraWindow(Gtk.Window):
     def __init__(self, app):
-        super().__init__(title="Ek Ayarlar", transient_for=app.window)
+        super().__init__(title=_("Ek Ayarlar"), transient_for=app.window)
         self.app = app
         self._updating = False
         self._mode_items = []
@@ -86,9 +87,9 @@ class ExtraWindow(Gtk.Window):
         return True
 
     def _build_bindings(self, root):
-        reset_btn = widgets.RButton("Sıfırla", secondary=True, height=24)
+        reset_btn = widgets.RButton(_("Sıfırla"), secondary=True, height=24)
         reset_btn.connect("clicked", self._on_reset_bindings)
-        root.pack_start(widgets.strip("keyboard", "Tuş Atamaları", reset_btn), False, False, 0)
+        root.pack_start(widgets.strip("keyboard", _("Tuş Atamaları"), reset_btn), False, False, 0)
 
         box = _content_box()
         row = Gtk.Box(spacing=8)
@@ -97,7 +98,7 @@ class ExtraWindow(Gtk.Window):
         self._fnf5_combo = widgets.combo(list(desktop.ACTIONS.items()), self._on_fnf5_changed)
         row.pack_start(self._fnf5_combo, True, True, 0)
 
-        self._fnf5_entry = Gtk.Entry(placeholder_text="Komut")
+        self._fnf5_entry = Gtk.Entry(placeholder_text=_("Komut"))
         self._fnf5_entry.set_no_show_all(True)
         self._fnf5_entry.connect("activate", lambda *_: self._save_fnf5_command())
         self._fnf5_entry.connect("focus-out-event", self._on_fnf5_focus_out)
@@ -107,27 +108,27 @@ class ExtraWindow(Gtk.Window):
         root.pack_start(box, False, False, 0)
 
     def _build_backlight(self, root):
-        root.pack_start(widgets.strip("backlight", "Laptop Aydınlatması"), False, False, 0)
+        root.pack_start(widgets.strip("backlight", _("Laptop Aydınlatması")), False, False, 0)
 
         box = _content_box()
         bright_row = Gtk.Box(spacing=10)
-        bright_row.pack_start(widgets.label("Parlaklık"), False, False, 0)
+        bright_row.pack_start(widgets.label(_("Parlaklık")), False, False, 0)
         self._bright_slider = widgets.Slider(0, 4, 1)
         self._bright_slider.connect("committed", self._on_brightness_committed)
         bright_row.pack_start(self._bright_slider, True, True, 0)
         box.pack_start(bright_row, False, False, 0)
 
         timeout_row = Gtk.Box(spacing=8)
-        caption = widgets.label("Arka ışığı kapanma süresi (Şarj / Pil, sn)", wrap=True)
+        caption = widgets.label(_("Arka ışığı kapanma süresi (Şarj / Pil, sn)"), wrap=True)
         caption.set_max_width_chars(28)
         timeout_row.pack_start(
             caption, True, True, 0)
         self._timeout_ac = TimeoutSpin(
-            "Fişe takılıyken Arka Işık Zaman Aşımı",
+            _("Fişe takılıyken Arka Işık Zaman Aşımı"),
             lambda s: self._on_timeout_changed("kbd_timeout_ac", s),
         )
         self._timeout_bat = TimeoutSpin(
-            "Pildeyken Arka Işık Zaman Aşımı",
+            _("Pildeyken Arka Işık Zaman Aşımı"),
             lambda s: self._on_timeout_changed("kbd_timeout_battery", s),
         )
         timeout_row.pack_start(self._timeout_ac, False, False, 0)
@@ -137,35 +138,35 @@ class ExtraWindow(Gtk.Window):
         root.pack_start(box, False, False, 0)
 
     def _build_other(self, root):
-        log_btn = widgets.icon_button("log", "Günlüğü aç", self._open_log)
-        root.pack_start(widgets.strip("settings", "Diğer", log_btn), False, False, 0)
+        log_btn = widgets.icon_button("log", _("Günlüğü aç"), self._open_log)
+        root.pack_start(widgets.strip("settings", _("Diğer"), log_btn), False, False, 0)
 
         box = _content_box(spacing=6)
         self._aspm_check = _wrap_check(
-            "PCIe Bağlantı Durumu Yönetimini devre dışı bırak (şarjda)",
+            _("PCIe Bağlantı Durumu Yönetimini devre dışı bırak (şarjda)"),
             lambda b: self._on_option_toggled("aspm_off", b),
         )
         self._net_sleep_check = _wrap_check(
-            "Uyku sırasında ağın bilgisayarı uyandırmasını devre dışı bırak",
+            _("Uyku sırasında ağın bilgisayarı uyandırmasını devre dışı bırak"),
             lambda b: self._on_option_toggled("net_sleep_off", b),
         )
         self._nv_services_check = _wrap_check(
-            "dGPU durumuna göre NVIDIA hizmetlerini durdur/başlat",
+            _("dGPU durumuna göre NVIDIA hizmetlerini durdur/başlat"),
             lambda b: self._on_option_toggled("nv_services", b),
         )
         self._topmost_check = _wrap_check(
-            "Uygulama penceresini her zaman en üstte tut",
+            _("Uygulama penceresini her zaman en üstte tut"),
             self._on_topmost_toggled,
         )
         self._clamshell_check = _wrap_check(
-            "Otomatik Clamshell Modunu Aç",
+            _("Otomatik Clamshell Modunu Aç"),
             self._on_clamshell_toggled,
-            tooltip="Harici monitör bağlıyken kapak kapanınca uyumaz",
+            tooltip=_("Harici monitör bağlıyken kapak kapanınca uyumaz"),
         )
         self._clamshell_check.set_no_show_all(True)
 
         self._auto_mode_check = _wrap_check(
-            "Güç kaynağına göre performans modu",
+            _("Güç kaynağına göre performans modu"),
             self._on_auto_mode_changed,
         )
 
@@ -176,16 +177,16 @@ class ExtraWindow(Gtk.Window):
         self._auto_ac_combo.set_hexpand(True)
         self._auto_bat_combo = widgets.combo([], lambda *_: self._on_auto_mode_changed())
         self._auto_bat_combo.set_hexpand(True)
-        self._auto_mode_box.attach(widgets.label("Şarj:"), 0, 0, 1, 1)
+        self._auto_mode_box.attach(widgets.label(_("Şarj:")), 0, 0, 1, 1)
         self._auto_mode_box.attach(self._auto_ac_combo, 1, 0, 1, 1)
-        self._auto_mode_box.attach(widgets.label("Pil:"), 0, 1, 1, 1)
+        self._auto_mode_box.attach(widgets.label(_("Pil:")), 0, 1, 1, 1)
         self._auto_mode_box.attach(self._auto_bat_combo, 1, 1, 1, 1)
         self._auto_mode_box.show_all()
         self._auto_mode_box.set_no_show_all(True)
         self._auto_mode_box.set_visible(False)
 
         corner_row = Gtk.Box(spacing=8)
-        corner_row.pack_start(widgets.label("Yer Paylaşımı Konumu"), False, False, 0)
+        corner_row.pack_start(widgets.label(_("Yer Paylaşımı Konumu")), False, False, 0)
         self._overlay_corner_combo = widgets.combo(
             OVERLAY_CORNER_ITEMS, self._on_overlay_corner_changed
         )
@@ -392,7 +393,7 @@ class ExtraWindow(Gtk.Window):
         if self._log_window is not None:
             self._log_window.present()
             return
-        win = Gtk.Window(title="Slayer Helper Günlüğü", transient_for=self)
+        win = Gtk.Window(title=_("Slayer Helper Günlüğü"), transient_for=self)
         win.set_default_size(720, 480)
         win.get_style_context().add_class("gh-window")
         win.connect("destroy", self._on_log_destroyed)
@@ -406,7 +407,7 @@ class ExtraWindow(Gtk.Window):
         view.set_top_margin(8)
         view.set_bottom_margin(8)
         buf = view.get_buffer()
-        buf.set_text("Yükleniyor…")
+        buf.set_text(_("Yükleniyor…"))
         scrolled.add(view)
         win.add(scrolled)
         win.show_all()
@@ -419,11 +420,11 @@ class ExtraWindow(Gtk.Window):
                     capture_output=True, text=True, timeout=10,
                 )
                 if done.returncode:
-                    text = (done.stderr or done.stdout).strip() or "Günlük okunamadı"
+                    text = (done.stderr or done.stdout).strip() or _("Günlük okunamadı")
                 else:
-                    text = done.stdout.strip() or "Kayıt bulunamadı."
+                    text = done.stdout.strip() or _("Kayıt bulunamadı.")
             except (OSError, subprocess.TimeoutExpired) as e:
-                text = f"Günlük okunamadı: {e}"
+                text = _(f"Günlük okunamadı: {e}")
             GLib.idle_add(self._set_log_text, win, buf, scrolled, text)
 
         threading.Thread(target=work, daemon=True).start()
