@@ -52,6 +52,8 @@ GameGaraj Control Center kendi bilgisayarımda sistemi gereğinden fazla yoruyor
 
 Windows 11 (64 bit), [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) ve GameGaraj'ın kendi sürücüleri gerekir. Program imzalı olmadığı için Windows uyarı gösterebilir.
 
+İki program aynı donanımı yönetmeye çalışmasın diye Slayer Helper açılırken GameGaraj Control Center'ın arka plan servisini durdurur ve otomatik başlamasını kapatır. Control Center silinmez.
+
 ## Linux kurulumu
 
 **Yalnızca Linux Mint 22.3'te (Cinnamon, X11) çalıştırıldı ve denendi.** Diğer Linux dağıtımlarında ve masaüstlerinde denenmedi, çalışıp çalışmayacağı bilinmiyor.
