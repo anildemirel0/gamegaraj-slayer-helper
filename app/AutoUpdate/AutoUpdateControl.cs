@@ -67,6 +67,8 @@ namespace GHelper.AutoUpdate
         {
 
             if (AppConfig.Is("skip_updates")) return;
+            // Upstream releases have no Slayer / Uniwill support and would overwrite this build.
+            if (AppConfig.IsUniwill()) return;
 
             try
             {
