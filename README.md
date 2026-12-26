@@ -54,7 +54,7 @@ Windows 11 (64 bit), [.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.co
 
 ## Linux kurulumu
 
-Linux Mint 22.3 (Cinnamon, X11) için hazırlandı.
+**Yalnızca Linux Mint 22.3'te (Cinnamon, X11) çalıştırıldı ve denendi.** Diğer Linux dağıtımlarında ve masaüstlerinde denenmedi, çalışıp çalışmayacağı bilinmiyor.
 
 ```bash
 git clone https://github.com/anildemirel0/gamegaraj-slayer-helper.git
@@ -96,7 +96,7 @@ Bu modelde otomatik güncelleme kapalıdır: orijinal G-Helper sürümleri Slaye
 ## Henüz denenmeyenler
 
 - **Windows:** şarjın %80'de durması, şarj sınırı %100 iken Fn+F5, uzun süreli yük altında fanlar.
-- **Linux:** Eko ve Ultimate geçişi, şarjın %80'de durması.
+- **Linux:** Linux Mint dışındaki dağıtımlar, Eko ve Ultimate geçişi, şarjın %80'de durması.
 
 ## Teşekkür ve lisans
 
