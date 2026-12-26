@@ -92,7 +92,7 @@ class ExtraWindow(Gtk.Window):
 
         box = _content_box()
         row = Gtk.Box(spacing=8)
-        row.pack_start(widgets.label("Fn+F5:"), False, False, 0)
+        row.pack_start(widgets.label("Fn+F5 / Win+F5:"), False, False, 0)
 
         self._fnf5_combo = widgets.combo(list(desktop.ACTIONS.items()), self._on_fnf5_changed)
         row.pack_start(self._fnf5_combo, True, True, 0)

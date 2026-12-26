@@ -135,13 +135,16 @@ class EC:
         return self.read(CHARGE_GATE) == CHARGE_GATE_OPEN
 
     def set_charge_limit(self, limit):
-        """40..99 sınır koyar, 100 sınırı kaldırır."""
+        """40..99 sınır koyar, 100 sınırı kaldırır.
+
+        Kapı 100'de de açık kalır: EC, Fn+F5'i yalnızca kapı açıkken bildirir.
+        """
         with self._lock:
-            stored = 0 if limit >= 100 else limit
+            limit = min(limit, 100)
             # Önce eşik, sonra kapı: aksi halde eski eşik kısa süre etkin olur.
-            self.write(CHARGE_CTRL, stored)
-            self.write(CHARGE_GATE, CHARGE_GATE_OPEN if stored else 0)
+            self.write(CHARGE_CTRL, limit)
+            self.write(CHARGE_GATE, CHARGE_GATE_OPEN)
             try:
-                self.write(CHARGE_STORED, stored)
+                self.write(CHARGE_STORED, 0 if limit == 100 else limit)
             except OSError:
                 pass  # kalıcı kopya yalnızca ek; sınır her açılışta yeniden yazılıyor

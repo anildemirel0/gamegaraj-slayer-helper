@@ -247,7 +247,7 @@ class DaemonTest(unittest.TestCase):
         svc = self._service()
         svc.handle({"cmd": "set_charge_limit", "limit": 80})
         svc.handle({"cmd": "set_charge_full", "enabled": True})
-        self.assertFalse(self.dev.charge_gate_open())
+        self.assertEqual(self.dev.read(ec.CHARGE_CTRL), 100)
         self.assertEqual(svc.cfg["charge_limit"], 80)
         self.sys.percent = 100
         svc.next_charge_check = 0.0
@@ -268,6 +268,13 @@ class DaemonTest(unittest.TestCase):
         svc.handle({"cmd": "set_keyboard_idle", "idle": False})
         self.assertEqual(self.dev.read(ec.KBD_STATUS) & 0xEF, before & 0xEF)
         self.assertEqual(svc.cfg["keyboard"]["brightness"], 3)
+
+    def test_fresh_install_opens_gate_for_fn_f5(self):
+        svc = self._service()
+        svc.next_charge_check = 0.0
+        svc.tick()
+        self.assertTrue(self.dev.charge_gate_open())
+        self.assertEqual(self.dev.read(ec.CHARGE_CTRL), 100)
 
     def test_charge_gate_lost_rewritten_by_tick(self):
         svc = self._service()

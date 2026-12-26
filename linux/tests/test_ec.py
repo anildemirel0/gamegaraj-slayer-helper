@@ -107,10 +107,9 @@ class ECTest(unittest.TestCase):
         self.assertLess(addrs.index(ec.CHARGE_CTRL), addrs.index(ec.CHARGE_GATE))
 
         self.dev.set_charge_limit(100)
-        self.assertEqual(self.dev.read(ec.CHARGE_CTRL), 0)
-        self.assertEqual(self.dev.read(ec.CHARGE_GATE), 0)
+        self.assertEqual(self.dev.read(ec.CHARGE_CTRL), 100)
         self.assertEqual(self.dev.read(ec.CHARGE_STORED), 0)
-        self.assertFalse(self.dev.charge_gate_open())
+        self.assertTrue(self.dev.charge_gate_open())  # Fn+F5 için açık kalmalı
 
 
 if __name__ == "__main__":

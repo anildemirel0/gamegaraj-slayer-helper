@@ -4,7 +4,7 @@ set -euo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "Root gerekli: sudo ./uninstall.sh" >&2; exit 1; }
 
-# Şarj sınırını servis çalışırken bırak; EC'de etkin kalmasın.
+# Şarj sınırını servis çalışırken kaldır; EC'de etkin kalmasın.
 SLAYER_HELPER_SOCKET=/run/slayer-helper/daemon.sock PYTHONPATH=/usr/local/lib/slayer-helper \
     python3 -c 'from slayer_helper.client import request; request("set_charge_limit", limit=100)' \
     2>/dev/null || echo "Uyarı: şarj sınırı sıfırlanamadı (servis çalışmıyor olabilir)."

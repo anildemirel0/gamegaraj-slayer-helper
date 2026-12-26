@@ -262,7 +262,7 @@ class Service:
         limit = self.effective_charge_limit()
 
         def sync():
-            if force or self.ec.charge_gate_open() != (limit < 100):
+            if force or not self.ec.charge_gate_open():
                 self.ec.set_charge_limit(limit)
 
         self._guard("charge", sync)
